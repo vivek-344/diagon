@@ -1,4 +1,4 @@
-package app
+package config
 
 import (
 	"errors"
@@ -6,7 +6,6 @@ import (
 	"os"
 
 	"github.com/spf13/viper"
-	"github.com/vivek-344/diagon/services/auth/internal/config"
 )
 
 const (
@@ -14,7 +13,7 @@ const (
 	DefaultDBPort   = 5432
 )
 
-func LoadConfig() (*config.Config, error) {
+func Load() (*Config, error) {
 	v := viper.New()
 
 	configFile := os.Getenv("CONFIG_FILE")
@@ -38,7 +37,7 @@ func LoadConfig() (*config.Config, error) {
 		return nil, err
 	}
 
-	var cfg config.Config
+	var cfg Config
 
 	if err := v.Unmarshal(&cfg); err != nil {
 		return nil, fmt.Errorf("bootstrap: unmarshal config: %w", err)
@@ -52,13 +51,13 @@ func LoadConfig() (*config.Config, error) {
 }
 
 func setDefaults(v *viper.Viper) {
-	v.SetDefault("APP_ENV", config.EnvDevelopment)
+	v.SetDefault("APP_ENV", EnvDevelopment)
 	v.SetDefault("APP_VERSION", "dev")
 	v.SetDefault("GRPC_PORT", DefaultGRPCPort)
 	v.SetDefault("SHUTDOWN_TIMEOUT", "10s")
 
 	v.SetDefault("DB_PORT", DefaultDBPort)
-	v.SetDefault("DB_SSLMODE", config.SSLDisable)
+	v.SetDefault("DB_SSLMODE", SSLDisable)
 
 	v.SetDefault("JWT_ACCESS_DURATION", "15m")
 	v.SetDefault("JWT_REFRESH_DURATION", "168h")

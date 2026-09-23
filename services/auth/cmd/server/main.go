@@ -8,13 +8,14 @@ import (
 	"syscall"
 
 	"github.com/vivek-344/diagon/services/auth/internal/app"
+	"github.com/vivek-344/diagon/services/auth/internal/config"
 	"github.com/vivek-344/diagon/services/auth/internal/database"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	cfg, err := app.LoadConfig()
+	cfg, err := config.Load()
 	if err != nil {
 		logger.Error("failed to load config", "error", err)
 		os.Exit(1)
