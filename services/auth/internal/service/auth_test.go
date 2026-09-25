@@ -18,6 +18,7 @@ func TestAuthService_Register_InvalidEmail(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, err := svc.Register(
@@ -40,6 +41,7 @@ func TestAuthService_Register_InvalidPassword(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, err := svc.Register(
@@ -83,6 +85,7 @@ func TestAuthService_Register_Success(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	user, err := svc.Register(
@@ -132,6 +135,7 @@ func TestAuthService_Register_EmailExists(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, err := svc.Register(
@@ -162,6 +166,7 @@ func TestAuthService_Register_RepositoryError(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, err := svc.Register(
@@ -198,6 +203,7 @@ func TestAuthService_Login_UserNotFound(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, _, err := svc.Login(
@@ -236,6 +242,7 @@ func TestAuthService_Login_WrongPassword(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, _, err = svc.Login(
@@ -282,6 +289,7 @@ func TestAuthService_Login_TokenGenerationError(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		tokenManager,
+		&mockRefreshTokenRepository{},
 	)
 
 	_, _, err = svc.Login(
@@ -334,8 +342,10 @@ func TestAuthService_Login_Success(t *testing.T) {
 	}
 
 	tokens := &security.TokenPair{
-		AccessToken:  "access-token",
-		RefreshToken: "refresh-token",
+		AccessToken:      "access-token",
+		RefreshToken:     "refresh-token",
+		RefreshJTI:       "jti-123",
+		RefreshExpiresIn: 7 * 24 * time.Hour,
 	}
 
 	tokenManager := &mockTokenManager{
@@ -353,9 +363,36 @@ func TestAuthService_Login_Success(t *testing.T) {
 		},
 	}
 
+	refreshRepo := &mockRefreshTokenRepository{
+		storeFn: func(
+			_ context.Context,
+			jti string,
+			userID string,
+			ttl time.Duration,
+		) error {
+			if jti != "jti-123" {
+				t.Fatalf("expected jti-123, got %s", jti)
+			}
+
+			if userID != "user-123" {
+				t.Fatalf("expected user-123, got %s", userID)
+			}
+
+			if ttl != 7*24*time.Hour {
+				t.Fatalf(
+					"expected 7 day TTL, got %v",
+					ttl,
+				)
+			}
+
+			return nil
+		},
+	}
+
 	svc := NewAuthService(
 		repo,
 		tokenManager,
+		refreshRepo,
 	)
 
 	gotUser, gotTokens, err := svc.Login(
@@ -380,6 +417,75 @@ func TestAuthService_Login_Success(t *testing.T) {
 	}
 }
 
+func TestAuthService_Login_RefreshTokenStoreError(t *testing.T) {
+	hash, err := security.HashPassword("correct-password")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+
+	repo := &mockUserRepository{
+		findByEmailFn: func(
+			_ context.Context,
+			_ string,
+		) (*domain.User, error) {
+			return &domain.User{
+				ID:           "user-123",
+				Email:        "user@example.com",
+				PasswordHash: hash,
+			}, nil
+		},
+	}
+
+	tokens := &security.TokenPair{
+		AccessToken:      "access-token",
+		RefreshToken:     "refresh-token",
+		RefreshJTI:       "jti-123",
+		RefreshExpiresIn: 7 * 24 * time.Hour,
+	}
+
+	tokenManager := &mockTokenManager{
+		generateTokenPairFn: func(
+			_ string,
+		) (*security.TokenPair, error) {
+			return tokens, nil
+		},
+	}
+
+	refreshRepo := &mockRefreshTokenRepository{
+		storeFn: func(
+			_ context.Context,
+			_ string,
+			_ string,
+			_ time.Duration,
+		) error {
+			return errors.New("redis unavailable")
+		},
+	}
+
+	svc := NewAuthService(
+		repo,
+		tokenManager,
+		refreshRepo,
+	)
+
+	_, _, err = svc.Login(
+		context.Background(),
+		"user@example.com",
+		"correct-password",
+	)
+
+	if err == nil {
+		t.Fatal("expected refresh token storage error")
+	}
+
+	if !strings.Contains(
+		err.Error(),
+		"service: store refresh token",
+	) {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestAuthService_Login_RepositoryError(t *testing.T) {
 	repo := &mockUserRepository{
 		findByEmailFn: func(
@@ -393,6 +499,7 @@ func TestAuthService_Login_RepositoryError(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, _, err := svc.Login(
@@ -420,17 +527,21 @@ func TestAuthService_Refresh_InvalidToken(t *testing.T) {
 	tokenManager := &mockTokenManager{
 		validateRefreshTokenFn: func(
 			_ string,
-		) (string, error) {
-			return "", errors.New("invalid token")
+		) (string, string, error) {
+			return "", "", errors.New("invalid token")
 		},
 	}
 
 	svc := NewAuthService(
 		&mockUserRepository{},
 		tokenManager,
+		&mockRefreshTokenRepository{},
 	)
 
-	_, err := svc.Refresh("bad-token")
+	_, err := svc.Refresh(
+		context.Background(),
+		"bad-token",
+	)
 
 	if !errors.Is(err, ErrInvalidRefreshToken) {
 		t.Fatalf(
@@ -442,14 +553,16 @@ func TestAuthService_Refresh_InvalidToken(t *testing.T) {
 
 func TestAuthService_Refresh_Success(t *testing.T) {
 	expectedTokens := &security.TokenPair{
-		AccessToken:  "new-access",
-		RefreshToken: "new-refresh",
+		AccessToken:      "new-access",
+		RefreshToken:     "new-refresh",
+		RefreshJTI:       "jti-new",
+		RefreshExpiresIn: 7 * 24 * time.Hour,
 	}
 
 	tokenManager := &mockTokenManager{
 		validateRefreshTokenFn: func(
 			token string,
-		) (string, error) {
+		) (string, string, error) {
 			if token != "old-refresh" {
 				t.Fatalf(
 					"unexpected token: %s",
@@ -457,7 +570,7 @@ func TestAuthService_Refresh_Success(t *testing.T) {
 				)
 			}
 
-			return "user-123", nil
+			return "user-123", "jti-old", nil
 		},
 
 		generateTokenPairFn: func(
@@ -474,12 +587,56 @@ func TestAuthService_Refresh_Success(t *testing.T) {
 		},
 	}
 
+	refreshRepo := &mockRefreshTokenRepository{
+		rotateFn: func(
+			_ context.Context,
+			oldJTI string,
+			newJTI string,
+			userID string,
+			ttl time.Duration,
+		) error {
+			if oldJTI != "jti-old" {
+				t.Fatalf(
+					"unexpected old JTI: %s",
+					oldJTI,
+				)
+			}
+
+			if newJTI != "jti-new" {
+				t.Fatalf(
+					"unexpected new JTI: %s",
+					newJTI,
+				)
+			}
+
+			if userID != "user-123" {
+				t.Fatalf(
+					"unexpected user ID: %s",
+					userID,
+				)
+			}
+
+			if ttl != 7*24*time.Hour {
+				t.Fatalf(
+					"unexpected TTL: %v",
+					ttl,
+				)
+			}
+
+			return nil
+		},
+	}
+
 	svc := NewAuthService(
 		&mockUserRepository{},
 		tokenManager,
+		refreshRepo,
 	)
 
-	tokens, err := svc.Refresh("old-refresh")
+	tokens, err := svc.Refresh(
+		context.Background(),
+		"old-refresh",
+	)
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -487,6 +644,166 @@ func TestAuthService_Refresh_Success(t *testing.T) {
 
 	if tokens != expectedTokens {
 		t.Fatal("expected new token pair")
+	}
+}
+
+func TestAuthService_Refresh_TokenNotFound(t *testing.T) {
+	tokenManager := &mockTokenManager{
+		validateRefreshTokenFn: func(
+			_ string,
+		) (string, string, error) {
+			return "user-123", "jti-old", nil
+		},
+
+		generateTokenPairFn: func(
+			_ string,
+		) (*security.TokenPair, error) {
+			return &security.TokenPair{
+				AccessToken:      "new-access",
+				RefreshToken:     "new-refresh",
+				RefreshJTI:       "jti-new",
+				RefreshExpiresIn: 7 * 24 * time.Hour,
+			}, nil
+		},
+	}
+
+	refreshRepo := &mockRefreshTokenRepository{
+		rotateFn: func(
+			_ context.Context,
+			_ string,
+			_ string,
+			_ string,
+			_ time.Duration,
+		) error {
+			return repository.ErrRefreshTokenNotFound
+		},
+	}
+
+	svc := NewAuthService(
+		&mockUserRepository{},
+		tokenManager,
+		refreshRepo,
+	)
+
+	_, err := svc.Refresh(
+		context.Background(),
+		"old-refresh",
+	)
+
+	if !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf(
+			"expected ErrInvalidRefreshToken, got %v",
+			err,
+		)
+	}
+}
+
+func TestAuthService_Refresh_UserMismatch(t *testing.T) {
+	tokenManager := &mockTokenManager{
+		validateRefreshTokenFn: func(
+			_ string,
+		) (string, string, error) {
+			return "user-123", "jti-old", nil
+		},
+
+		generateTokenPairFn: func(
+			_ string,
+		) (*security.TokenPair, error) {
+			return &security.TokenPair{
+				AccessToken:      "new-access",
+				RefreshToken:     "new-refresh",
+				RefreshJTI:       "jti-new",
+				RefreshExpiresIn: 7 * 24 * time.Hour,
+			}, nil
+		},
+	}
+
+	refreshRepo := &mockRefreshTokenRepository{
+		rotateFn: func(
+			_ context.Context,
+			_ string,
+			_ string,
+			_ string,
+			_ time.Duration,
+		) error {
+			return repository.ErrRefreshTokenUserMismatch
+		},
+	}
+
+	svc := NewAuthService(
+		&mockUserRepository{},
+		tokenManager,
+		refreshRepo,
+	)
+
+	_, err := svc.Refresh(
+		context.Background(),
+		"old-refresh",
+	)
+
+	if !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf(
+			"expected ErrInvalidRefreshToken, got %v",
+			err,
+		)
+	}
+}
+
+func TestAuthService_Refresh_RotateError(t *testing.T) {
+	tokenManager := &mockTokenManager{
+		validateRefreshTokenFn: func(
+			_ string,
+		) (string, string, error) {
+			return "user-123", "jti-old", nil
+		},
+
+		generateTokenPairFn: func(
+			_ string,
+		) (*security.TokenPair, error) {
+			return &security.TokenPair{
+				AccessToken:      "new-access",
+				RefreshToken:     "new-refresh",
+				RefreshJTI:       "jti-new",
+				RefreshExpiresIn: 7 * 24 * time.Hour,
+			}, nil
+		},
+	}
+
+	refreshRepo := &mockRefreshTokenRepository{
+		rotateFn: func(
+			_ context.Context,
+			_ string,
+			_ string,
+			_ string,
+			_ time.Duration,
+		) error {
+			return errors.New("redis unavailable")
+		},
+	}
+
+	svc := NewAuthService(
+		&mockUserRepository{},
+		tokenManager,
+		refreshRepo,
+	)
+
+	_, err := svc.Refresh(
+		context.Background(),
+		"old-refresh",
+	)
+
+	if err == nil {
+		t.Fatal("expected error")
+	}
+
+	if !strings.Contains(
+		err.Error(),
+		"service: rotate refresh token",
+	) {
+		t.Fatalf(
+			"unexpected error: %v",
+			err,
+		)
 	}
 }
 
@@ -509,6 +826,7 @@ func TestAuthService_ValidateAccessToken_Success(t *testing.T) {
 	svc := NewAuthService(
 		&mockUserRepository{},
 		tokenManager,
+		&mockRefreshTokenRepository{},
 	)
 
 	userID, err := svc.ValidateAccessToken("valid-token")
@@ -537,6 +855,7 @@ func TestAuthService_ValidateAccessToken_Invalid(t *testing.T) {
 	svc := NewAuthService(
 		&mockUserRepository{},
 		tokenManager,
+		&mockRefreshTokenRepository{},
 	)
 
 	_, err := svc.ValidateAccessToken("bad-token")
@@ -574,6 +893,7 @@ func TestAuthService_GetUser_Success(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	got, err := svc.GetUser(
@@ -603,6 +923,7 @@ func TestAuthService_GetUser_NotFound(t *testing.T) {
 	svc := NewAuthService(
 		repo,
 		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
 	)
 
 	_, err := svc.GetUser(

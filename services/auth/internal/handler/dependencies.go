@@ -21,6 +21,7 @@ type AuthService interface {
 	) (*domain.User, *security.TokenPair, error)
 
 	Refresh(
+		ctx context.Context,
 		refreshToken string,
 	) (*security.TokenPair, error)
 

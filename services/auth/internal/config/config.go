@@ -20,9 +20,10 @@ const (
 )
 
 type Config struct {
-	App AppConfig `mapstructure:",squash"`
-	DB  DBConfig  `mapstructure:",squash"`
-	JWT JWTConfig `mapstructure:",squash"`
+	App   AppConfig   `mapstructure:",squash"`
+	DB    DBConfig    `mapstructure:",squash"`
+	JWT   JWTConfig   `mapstructure:",squash"`
+	Redis RedisConfig `mapstructure:",squash"`
 }
 
 type AppConfig struct {
@@ -47,4 +48,10 @@ type JWTConfig struct {
 	SigningKey      string        `mapstructure:"JWT_SECRET"`
 	AccessDuration  time.Duration `mapstructure:"JWT_ACCESS_DURATION"`
 	RefreshDuration time.Duration `mapstructure:"JWT_REFRESH_DURATION"`
+}
+
+type RedisConfig struct {
+	Address  string `mapstructure:"REDIS_ADDRESS"`
+	Password string `mapstructure:"REDIS_PASSWORD"`
+	DB       int    `mapstructure:"REDIS_DB"`
 }

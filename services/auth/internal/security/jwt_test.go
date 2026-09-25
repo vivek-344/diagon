@@ -27,6 +27,10 @@ func TestTokenManager_GenerateAndValidate(t *testing.T) {
 		t.Fatal("expected refresh token")
 	}
 
+	if tokens.RefreshJTI == "" {
+		t.Fatal("expected refresh token JTI")
+	}
+
 	userID, err := manager.ValidateAccessToken(
 		tokens.AccessToken,
 	)
@@ -44,7 +48,7 @@ func TestTokenManager_GenerateAndValidate(t *testing.T) {
 		)
 	}
 
-	userID, err = manager.ValidateRefreshToken(
+	userID, jti, err := manager.ValidateRefreshToken(
 		tokens.RefreshToken,
 	)
 	if err != nil {
@@ -58,6 +62,14 @@ func TestTokenManager_GenerateAndValidate(t *testing.T) {
 		t.Fatalf(
 			"expected user-123, got %s",
 			userID,
+		)
+	}
+
+	if jti != tokens.RefreshJTI {
+		t.Fatalf(
+			"expected JTI %s, got %s",
+			tokens.RefreshJTI,
+			jti,
 		)
 	}
 }
@@ -74,7 +86,7 @@ func TestTokenManager_TokenTypeIsolation(t *testing.T) {
 		t.Fatalf("generate tokens: %v", err)
 	}
 
-	if _, err := manager.ValidateRefreshToken(
+	if _, _, err := manager.ValidateRefreshToken(
 		tokens.AccessToken,
 	); err == nil {
 		t.Fatal("access token must not validate as refresh token")
@@ -336,5 +348,81 @@ func TestTokenManager_EmptySubject(t *testing.T) {
 
 	if _, err := manager.ValidateAccessToken(tokenString); err == nil {
 		t.Fatal("expected empty subject to be rejected")
+	}
+}
+
+func TestTokenManager_RefreshTokenContainsJTI(t *testing.T) {
+	manager := NewTokenManager(
+		"12345678901234567890123456789012",
+		15*time.Minute,
+		7*24*time.Hour,
+	)
+
+	tokens, err := manager.GenerateTokenPair("user-123")
+	if err != nil {
+		t.Fatalf("generate tokens: %v", err)
+	}
+
+	token, err := jwt.Parse(
+		tokens.RefreshToken,
+		func(token *jwt.Token) (any, error) {
+			return []byte("12345678901234567890123456789012"), nil
+		},
+	)
+	if err != nil {
+		t.Fatalf("parse refresh token: %v", err)
+	}
+
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		t.Fatal("expected JWT claims")
+	}
+
+	jti, ok := claims["jti"].(string)
+	if !ok {
+		t.Fatal("expected jti claim")
+	}
+
+	if jti == "" {
+		t.Fatal("expected non-empty jti")
+	}
+
+	if jti != tokens.RefreshJTI {
+		t.Fatalf(
+			"expected JTI %s, got %s",
+			tokens.RefreshJTI,
+			jti,
+		)
+	}
+}
+
+func TestTokenManager_MissingRefreshTokenJTI(t *testing.T) {
+	manager := NewTokenManager(
+		"12345678901234567890123456789012",
+		15*time.Minute,
+		7*24*time.Hour,
+	)
+
+	token := jwt.NewWithClaims(
+		jwt.SigningMethodHS256,
+		jwt.MapClaims{
+			"sub":  "user-123",
+			"type": "refresh",
+			"iat":  time.Now().Unix(),
+			"exp":  time.Now().Add(7 * 24 * time.Hour).Unix(),
+		},
+	)
+
+	tokenString, err := token.SignedString(
+		[]byte("12345678901234567890123456789012"),
+	)
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+
+	if _, _, err := manager.ValidateRefreshToken(
+		tokenString,
+	); err == nil {
+		t.Fatal("expected missing refresh token JTI error")
 	}
 }

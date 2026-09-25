@@ -3,6 +3,8 @@ package handler
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -54,7 +56,12 @@ func TestAuthHandler_Register_Success(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	response, err := handler.Register(
 		context.Background(),
@@ -111,7 +118,12 @@ func TestAuthHandler_Register_InvalidEmail(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -152,7 +164,12 @@ func TestAuthHandler_Register_InvalidPassword(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -181,7 +198,12 @@ func TestAuthHandler_Register_EmailExists(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -210,7 +232,12 @@ func TestAuthHandler_Register_InternalError(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -287,7 +314,12 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	response, err := handler.Login(
 		context.Background(),
@@ -348,7 +380,12 @@ func TestAuthHandler_Login_InvalidCredentials(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Login(
 		context.Background(),
@@ -377,7 +414,12 @@ func TestAuthHandler_Login_InternalError(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Login(
 		context.Background(),
@@ -395,6 +437,7 @@ func TestAuthHandler_Login_InternalError(t *testing.T) {
 func TestAuthHandler_Refresh_Success(t *testing.T) {
 	authService := &mockAuthService{
 		refreshFn: func(
+			_ context.Context,
 			refreshToken string,
 		) (*security.TokenPair, error) {
 			if refreshToken != "refresh-token" {
@@ -411,7 +454,12 @@ func TestAuthHandler_Refresh_Success(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	response, err := handler.Refresh(
 		context.Background(),
@@ -448,13 +496,19 @@ func TestAuthHandler_Refresh_Success(t *testing.T) {
 func TestAuthHandler_Refresh_InvalidToken(t *testing.T) {
 	authService := &mockAuthService{
 		refreshFn: func(
+			context.Context,
 			string,
 		) (*security.TokenPair, error) {
 			return nil, service.ErrInvalidRefreshToken
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Refresh(
 		context.Background(),
@@ -474,13 +528,19 @@ func TestAuthHandler_Refresh_InvalidToken(t *testing.T) {
 func TestAuthHandler_Refresh_InternalError(t *testing.T) {
 	authService := &mockAuthService{
 		refreshFn: func(
+			context.Context,
 			string,
 		) (*security.TokenPair, error) {
 			return nil, errors.New("redis/database failure")
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.Refresh(
 		context.Background(),
@@ -513,7 +573,12 @@ func TestAuthHandler_ValidateAccessToken_Success(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	response, err := handler.ValidateAccessToken(
 		context.Background(),
@@ -543,7 +608,12 @@ func TestAuthHandler_ValidateAccessToken_InvalidToken(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.ValidateAccessToken(
 		context.Background(),
@@ -569,7 +639,12 @@ func TestAuthHandler_ValidateAccessToken_InternalError(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.ValidateAccessToken(
 		context.Background(),
@@ -618,7 +693,12 @@ func TestAuthHandler_GetUser_Success(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	response, err := handler.GetUser(
 		context.Background(),
@@ -666,7 +746,12 @@ func TestAuthHandler_GetUser_NotFound(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.GetUser(
 		context.Background(),
@@ -705,7 +790,12 @@ func TestAuthHandler_GetUser_InternalError(t *testing.T) {
 		},
 	}
 
-	handler := NewAuthHandler(authService)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	handler := NewAuthHandler(
+		authService,
+		logger,
+	)
 
 	_, err := handler.GetUser(
 		context.Background(),

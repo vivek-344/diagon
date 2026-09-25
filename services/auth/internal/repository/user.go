@@ -10,11 +10,6 @@ import (
 	"github.com/vivek-344/diagon/services/auth/internal/domain"
 )
 
-var (
-	ErrUserNotFound      = errors.New("user not found")
-	ErrUserAlreadyExists = errors.New("user already exists")
-)
-
 type UserRepository struct {
 	db *sql.DB
 }

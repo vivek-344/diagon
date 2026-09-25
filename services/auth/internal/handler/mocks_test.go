@@ -21,6 +21,7 @@ type mockAuthService struct {
 	) (*domain.User, *security.TokenPair, error)
 
 	refreshFn func(
+		context.Context,
 		string,
 	) (*security.TokenPair, error)
 
@@ -51,9 +52,10 @@ func (m *mockAuthService) Login(
 }
 
 func (m *mockAuthService) Refresh(
+	ctx context.Context,
 	refreshToken string,
 ) (*security.TokenPair, error) {
-	return m.refreshFn(refreshToken)
+	return m.refreshFn(ctx, refreshToken)
 }
 
 func (m *mockAuthService) ValidateAccessToken(

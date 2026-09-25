@@ -61,6 +61,9 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("JWT_ACCESS_DURATION", "15m")
 	v.SetDefault("JWT_REFRESH_DURATION", "168h")
+
+	v.SetDefault("REDIS_ADDRESS", "localhost:6379")
+	v.SetDefault("REDIS_DB", 0)
 }
 
 func bindEnv(v *viper.Viper) error {
@@ -82,6 +85,10 @@ func bindEnv(v *viper.Viper) error {
 		"JWT_SECRET",
 		"JWT_ACCESS_DURATION",
 		"JWT_REFRESH_DURATION",
+
+		"REDIS_ADDRESS",
+		"REDIS_PASSWORD",
+		"REDIS_DB",
 	}
 
 	for _, key := range keys {

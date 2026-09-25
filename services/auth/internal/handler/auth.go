@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	authv1 "github.com/vivek-344/diagon/gen/auth/v1"
 	"github.com/vivek-344/diagon/services/auth/internal/service"
@@ -15,13 +16,16 @@ type AuthHandler struct {
 	authv1.UnimplementedAuthServiceServer
 
 	authService AuthService
+	logger      *slog.Logger
 }
 
 func NewAuthHandler(
 	authService AuthService,
+	logger *slog.Logger,
 ) *AuthHandler {
 	return &AuthHandler{
 		authService: authService,
+		logger:      logger,
 	}
 }
 
@@ -35,6 +39,12 @@ func (h *AuthHandler) Register(
 		req.GetPassword(),
 	)
 	if err != nil {
+		h.logger.Error(
+			"failed to register user",
+			"error", err,
+			"email", req.GetEmail(),
+		)
+
 		switch {
 		case errors.Is(err, service.ErrInvalidEmail):
 			return nil, status.Error(
@@ -81,6 +91,12 @@ func (h *AuthHandler) Login(
 		req.GetPassword(),
 	)
 	if err != nil {
+		h.logger.Error(
+			"failed to login user",
+			"error", err,
+			"email", req.GetEmail(),
+		)
+
 		switch {
 		case errors.Is(err, service.ErrInvalidCredentials):
 			return nil, status.Error(
@@ -114,9 +130,15 @@ func (h *AuthHandler) Refresh(
 	req *authv1.RefreshRequest,
 ) (*authv1.RefreshResponse, error) {
 	tokens, err := h.authService.Refresh(
+		ctx,
 		req.GetRefreshToken(),
 	)
 	if err != nil {
+		h.logger.Error(
+			"failed to refresh token",
+			"error", err,
+		)
+
 		if errors.Is(err, service.ErrInvalidRefreshToken) {
 			return nil, status.Error(
 				codes.Unauthenticated,
@@ -146,6 +168,11 @@ func (h *AuthHandler) ValidateAccessToken(
 		req.GetAccessToken(),
 	)
 	if err != nil {
+		h.logger.Error(
+			"failed to validate access token",
+			"error", err,
+		)
+
 		if errors.Is(err, service.ErrInvalidAccessToken) {
 			return nil, status.Error(
 				codes.Unauthenticated,
@@ -173,6 +200,12 @@ func (h *AuthHandler) GetUser(
 		req.GetUserId(),
 	)
 	if err != nil {
+		h.logger.Error(
+			"failed to get user",
+			"error", err,
+			"user_id", req.GetUserId(),
+		)
+
 		switch {
 		case errors.Is(err, service.ErrUserNotFound):
 			return nil, status.Error(

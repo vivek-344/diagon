@@ -34,7 +34,17 @@ func main() {
 	}
 	defer db.Close()
 
-	a := app.New(cfg, logger, db)
+	redisClient, err := database.NewRedis(cfg.Redis)
+	if err != nil {
+		logger.Error(
+			"failed to connect to redis",
+			"error", err,
+		)
+		os.Exit(1)
+	}
+	defer redisClient.Close()
+
+	a := app.New(cfg, logger, db, redisClient)
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),

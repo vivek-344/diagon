@@ -5,17 +5,25 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 type TokenPair struct {
-	AccessToken  string
-	RefreshToken string
+	AccessToken      string
+	RefreshToken     string
+	RefreshJTI       string
+	RefreshExpiresIn time.Duration
 }
 
 type TokenManager struct {
 	signingKey      []byte
 	accessDuration  time.Duration
 	refreshDuration time.Duration
+}
+
+type parsedToken struct {
+	UserID string
+	JTI    string
 }
 
 func NewTokenManager(
@@ -33,11 +41,7 @@ func NewTokenManager(
 func (m *TokenManager) GenerateTokenPair(
 	userID string,
 ) (*TokenPair, error) {
-	accessToken, err := m.generateToken(
-		userID,
-		m.accessDuration,
-		"access",
-	)
+	accessToken, err := m.generateAccessToken(userID)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"security: generate access token: %w",
@@ -45,11 +49,7 @@ func (m *TokenManager) GenerateTokenPair(
 		)
 	}
 
-	refreshToken, err := m.generateToken(
-		userID,
-		m.refreshDuration,
-		"refresh",
-	)
+	refreshToken, refreshJTI, err := m.generateRefreshToken(userID)
 	if err != nil {
 		return nil, fmt.Errorf(
 			"security: generate refresh token: %w",
@@ -58,23 +58,23 @@ func (m *TokenManager) GenerateTokenPair(
 	}
 
 	return &TokenPair{
-		AccessToken:  accessToken,
-		RefreshToken: refreshToken,
+		AccessToken:      accessToken,
+		RefreshToken:     refreshToken,
+		RefreshJTI:       refreshJTI,
+		RefreshExpiresIn: m.refreshDuration,
 	}, nil
 }
 
-func (m *TokenManager) generateToken(
+func (m *TokenManager) generateAccessToken(
 	userID string,
-	duration time.Duration,
-	tokenType string,
 ) (string, error) {
 	now := time.Now()
 
 	claims := jwt.MapClaims{
 		"sub":  userID,
-		"type": tokenType,
+		"type": "access",
 		"iat":  now.Unix(),
-		"exp":  now.Add(duration).Unix(),
+		"exp":  now.Add(m.accessDuration).Unix(),
 	}
 
 	token := jwt.NewWithClaims(
@@ -85,10 +85,61 @@ func (m *TokenManager) generateToken(
 	return token.SignedString(m.signingKey)
 }
 
+func (m *TokenManager) generateRefreshToken(
+	userID string,
+) (string, string, error) {
+	jti := uuid.NewString()
+	now := time.Now()
+
+	claims := jwt.MapClaims{
+		"sub":  userID,
+		"type": "refresh",
+		"jti":  jti,
+		"iat":  now.Unix(),
+		"exp":  now.Add(m.refreshDuration).Unix(),
+	}
+
+	token := jwt.NewWithClaims(
+		jwt.SigningMethodHS256,
+		claims,
+	)
+
+	tokenString, err := token.SignedString(m.signingKey)
+	if err != nil {
+		return "", "", err
+	}
+
+	return tokenString, jti, nil
+}
+
+func (m *TokenManager) ValidateAccessToken(
+	tokenString string,
+) (string, error) {
+	parsedToken, err := m.parseToken(tokenString, "access")
+	if err != nil {
+		return "", err
+	}
+	return parsedToken.UserID, nil
+}
+
+func (m *TokenManager) ValidateRefreshToken(
+	tokenString string,
+) (string, string, error) {
+	parsed, err := m.parseToken(
+		tokenString,
+		"refresh",
+	)
+	if err != nil {
+		return "", "", err
+	}
+
+	return parsed.UserID, parsed.JTI, nil
+}
+
 func (m *TokenManager) parseToken(
 	tokenString string,
 	expectedType string,
-) (string, error) {
+) (*parsedToken, error) {
 	token, err := jwt.Parse(
 		tokenString,
 		func(token *jwt.Token) (any, error) {
@@ -102,50 +153,53 @@ func (m *TokenManager) parseToken(
 		},
 	)
 	if err != nil {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"security: parse token: %w",
 			err,
 		)
 	}
 
 	if !token.Valid {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"security: invalid token",
 		)
 	}
 
 	claims, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"security: invalid token claims",
 		)
 	}
 
 	tokenType, ok := claims["type"].(string)
 	if !ok || tokenType != expectedType {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"security: invalid token type",
 		)
 	}
 
 	userID, ok := claims["sub"].(string)
 	if !ok || userID == "" {
-		return "", fmt.Errorf(
+		return nil, fmt.Errorf(
 			"security: token missing subject",
 		)
 	}
 
-	return userID, nil
-}
+	parsed := &parsedToken{
+		UserID: userID,
+	}
 
-func (m *TokenManager) ValidateAccessToken(
-	tokenString string,
-) (string, error) {
-	return m.parseToken(tokenString, "access")
-}
+	if expectedType == "refresh" {
+		jti, ok := claims["jti"].(string)
+		if !ok || jti == "" {
+			return nil, fmt.Errorf(
+				"security: refresh token missing jti",
+			)
+		}
 
-func (m *TokenManager) ValidateRefreshToken(
-	tokenString string,
-) (string, error) {
-	return m.parseToken(tokenString, "refresh")
+		parsed.JTI = jti
+	}
+
+	return parsed, nil
 }

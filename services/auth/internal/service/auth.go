@@ -12,17 +12,20 @@ import (
 )
 
 type AuthService struct {
-	users  UserRepository
-	tokens TokenManager
+	users         UserRepository
+	tokens        TokenManager
+	refreshTokens RefreshTokenRepository
 }
 
 func NewAuthService(
 	users UserRepository,
 	tokens TokenManager,
+	refreshTokens RefreshTokenRepository,
 ) *AuthService {
 	return &AuthService{
-		users:  users,
-		tokens: tokens,
+		users:         users,
+		tokens:        tokens,
+		refreshTokens: refreshTokens,
 	}
 }
 
@@ -117,13 +120,26 @@ func (s *AuthService) Login(
 		)
 	}
 
+	if err := s.refreshTokens.Store(
+		ctx,
+		tokens.RefreshJTI,
+		user.ID,
+		tokens.RefreshExpiresIn,
+	); err != nil {
+		return nil, nil, fmt.Errorf(
+			"service: store refresh token: %w",
+			err,
+		)
+	}
+
 	return user, tokens, nil
 }
 
 func (s *AuthService) Refresh(
+	ctx context.Context,
 	refreshToken string,
 ) (*security.TokenPair, error) {
-	userID, err := s.tokens.ValidateRefreshToken(
+	userID, jti, err := s.tokens.ValidateRefreshToken(
 		refreshToken,
 	)
 	if err != nil {
@@ -134,6 +150,24 @@ func (s *AuthService) Refresh(
 	if err != nil {
 		return nil, fmt.Errorf(
 			"service: generate refreshed tokens: %w",
+			err,
+		)
+	}
+
+	if err := s.refreshTokens.Rotate(
+		ctx,
+		jti,
+		tokens.RefreshJTI,
+		userID,
+		tokens.RefreshExpiresIn,
+	); err != nil {
+		if errors.Is(err, repository.ErrRefreshTokenNotFound) ||
+			errors.Is(err, repository.ErrRefreshTokenUserMismatch) {
+			return nil, ErrInvalidRefreshToken
+		}
+
+		return nil, fmt.Errorf(
+			"service: rotate refresh token: %w",
 			err,
 		)
 	}

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"time"
 
 	"github.com/vivek-344/diagon/services/auth/internal/domain"
 	"github.com/vivek-344/diagon/services/auth/internal/security"
@@ -30,5 +31,32 @@ type TokenManager interface {
 
 	ValidateAccessToken(accessToken string) (string, error)
 
-	ValidateRefreshToken(refreshToken string) (string, error)
+	ValidateRefreshToken(refreshToken string) (userID string, jti string, err error)
+}
+
+type RefreshTokenRepository interface {
+	Store(
+		ctx context.Context,
+		jti string,
+		userID string,
+		ttl time.Duration,
+	) error
+
+	Get(
+		ctx context.Context,
+		jti string,
+	) (string, error)
+
+	Delete(
+		ctx context.Context,
+		jti string,
+	) error
+
+	Rotate(
+		ctx context.Context,
+		oldJTI string,
+		newJTI string,
+		userID string,
+		ttl time.Duration,
+	) error
 }
