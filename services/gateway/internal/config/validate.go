@@ -36,6 +36,22 @@ func (a AppConfig) validate() error {
 		)
 	}
 
+	if !isValidPort(a.MetricsPort) {
+		return fmt.Errorf(
+			"config: invalid METRICS_PORT: %d",
+			a.MetricsPort,
+		)
+	}
+
+	switch strings.ToLower(a.LogLevel) {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf(
+			"config: invalid LOG_LEVEL: %q",
+			a.LogLevel,
+		)
+	}
+
 	return nil
 }
 

@@ -35,13 +35,20 @@ func Load() (*Config, error) {
 
 	cfg := &Config{
 		App: AppConfig{
-			Name:     v.GetString("APP_NAME"),
-			Env:      v.GetString("APP_ENV"),
-			Version:  v.GetString("APP_VERSION"),
-			HTTPPort: v.GetInt("HTTP_PORT"),
+			Name:        v.GetString("APP_NAME"),
+			Env:         v.GetString("APP_ENV"),
+			Version:     v.GetString("APP_VERSION"),
+			HTTPPort:    v.GetInt("HTTP_PORT"),
+			MetricsPort: v.GetInt("METRICS_PORT"),
+			LogLevel:    v.GetString("LOG_LEVEL"),
 		},
 		Auth: AuthConfig{
 			GRPCAddress: v.GetString("AUTH_GRPC_ADDRESS"),
+		},
+		Telemetry: TelemetryConfig{
+			Enabled:  v.GetBool("OTEL_ENABLED"),
+			Endpoint: v.GetString("OTEL_EXPORTER_OTLP_ENDPOINT"),
+			Service:  v.GetString("OTEL_SERVICE_NAME"),
 		},
 	}
 
@@ -70,6 +77,11 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("HTTP_PORT", 8080)
 	v.SetDefault("SHUTDOWN_TIMEOUT", "10s")
 	v.SetDefault("AUTH_GRPC_ADDRESS", "localhost:50051")
+	v.SetDefault("METRICS_PORT", 9092)
+	v.SetDefault("LOG_LEVEL", "info")
+	v.SetDefault("OTEL_ENABLED", false)
+	v.SetDefault("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
+	v.SetDefault("OTEL_SERVICE_NAME", "diagon-gateway")
 }
 
 func bindEnv(v *viper.Viper) error {
@@ -80,6 +92,11 @@ func bindEnv(v *viper.Viper) error {
 		"HTTP_PORT",
 		"SHUTDOWN_TIMEOUT",
 		"AUTH_GRPC_ADDRESS",
+		"METRICS_PORT",
+		"LOG_LEVEL",
+		"OTEL_ENABLED",
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_SERVICE_NAME",
 	}
 
 	for _, key := range keys {

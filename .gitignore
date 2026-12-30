@@ -1,1 +1,10 @@
 .env
+
+# Coverage reports
+coverage/
+**/coverage.out
+*.coverprofile
+
+# Test binaries and profiles
+*.test
+*.prof

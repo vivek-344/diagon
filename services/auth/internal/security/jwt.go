@@ -19,6 +19,7 @@ type TokenManager struct {
 	signingKey      []byte
 	accessDuration  time.Duration
 	refreshDuration time.Duration
+	signToken       func(*jwt.Token, []byte) (string, error)
 }
 
 type parsedToken struct {
@@ -35,6 +36,9 @@ func NewTokenManager(
 		signingKey:      []byte(signingKey),
 		accessDuration:  accessDuration,
 		refreshDuration: refreshDuration,
+		signToken: func(token *jwt.Token, key []byte) (string, error) {
+			return token.SignedString(key)
+		},
 	}
 }
 
@@ -82,7 +86,7 @@ func (m *TokenManager) generateAccessToken(
 		claims,
 	)
 
-	return token.SignedString(m.signingKey)
+	return m.signToken(token, m.signingKey)
 }
 
 func (m *TokenManager) generateRefreshToken(
@@ -104,7 +108,7 @@ func (m *TokenManager) generateRefreshToken(
 		claims,
 	)
 
-	tokenString, err := token.SignedString(m.signingKey)
+	tokenString, err := m.signToken(token, m.signingKey)
 	if err != nil {
 		return "", "", err
 	}

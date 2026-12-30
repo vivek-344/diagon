@@ -14,6 +14,8 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
+var openSQLDB = sql.Open
+
 func NewPostgres(cfg config.DBConfig) (*sql.DB, error) {
 	u := &url.URL{
 		Scheme: "postgres",
@@ -27,7 +29,7 @@ func NewPostgres(cfg config.DBConfig) (*sql.DB, error) {
 	query.Set("search_path", cfg.SearchPath)
 	u.RawQuery = query.Encode()
 
-	db, err := sql.Open("pgx", u.String())
+	db, err := openSQLDB("pgx", u.String())
 	if err != nil {
 		return nil, fmt.Errorf("database: open postgres: %w", err)
 	}

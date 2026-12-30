@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,16 +17,42 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+func newTestAuthHandler(
+	t *testing.T,
+	authService *mockAuthService,
+) *AuthHandler {
+	t.Helper()
+
+	logger := slog.New(
+		slog.NewTextHandler(io.Discard, nil),
+	)
+
+	return NewAuthHandler(
+		authService,
+		logger,
+	)
+}
+
+func newTestAuthHandlerWithLogs(
+	t *testing.T,
+	authService *mockAuthService,
+) (*AuthHandler, *strings.Builder) {
+	t.Helper()
+
+	var output strings.Builder
+
+	logger := slog.New(
+		slog.NewJSONHandler(&output, &slog.HandlerOptions{
+			Level: slog.LevelDebug,
+		}),
+	)
+
+	return NewAuthHandler(authService, logger), &output
+}
+
 func TestAuthHandler_Register_Success(t *testing.T) {
 	createdAt := time.Date(
-		2026,
-		9,
-		19,
-		10,
-		0,
-		0,
-		0,
-		time.UTC,
+		2026, 9, 19, 10, 0, 0, 0, time.UTC,
 	)
 
 	authService := &mockAuthService{
@@ -35,17 +62,11 @@ func TestAuthHandler_Register_Success(t *testing.T) {
 			password string,
 		) (*domain.User, error) {
 			if email != "user@example.com" {
-				t.Fatalf(
-					"expected email user@example.com, got %q",
-					email,
-				)
+				t.Fatalf("unexpected email: %q", email)
 			}
 
 			if password != "password123" {
-				t.Fatalf(
-					"expected password password123, got %q",
-					password,
-				)
+				t.Fatalf("unexpected password")
 			}
 
 			return &domain.User{
@@ -56,12 +77,7 @@ func TestAuthHandler_Register_Success(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	response, err := handler.Register(
 		context.Background(),
@@ -75,35 +91,65 @@ func TestAuthHandler_Register_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if response == nil {
-		t.Fatal("expected response")
-	}
-
-	if response.GetUser() == nil {
-		t.Fatal("expected user")
+	if response == nil || response.GetUser() == nil {
+		t.Fatal("expected user response")
 	}
 
 	user := response.GetUser()
 
 	if user.GetId() != "user-123" {
-		t.Fatalf(
-			"expected user-123, got %q",
-			user.GetId(),
-		)
+		t.Fatalf("expected user-123, got %q", user.GetId())
 	}
 
 	if user.GetEmail() != "user@example.com" {
-		t.Fatalf(
-			"expected user@example.com, got %q",
-			user.GetEmail(),
-		)
+		t.Fatalf("unexpected email: %q", user.GetEmail())
 	}
 
 	if !user.GetCreatedAt().AsTime().Equal(createdAt) {
-		t.Fatalf(
-			"unexpected created_at: %v",
-			user.GetCreatedAt().AsTime(),
-		)
+		t.Fatalf("unexpected created_at")
+	}
+}
+
+func TestAuthHandler_Register_LogsSuccess(t *testing.T) {
+	authService := &mockAuthService{
+		registerFn: func(
+			_ context.Context,
+			email string,
+			_ string,
+		) (*domain.User, error) {
+			return &domain.User{
+				ID:    "user-123",
+				Email: email,
+			}, nil
+		},
+	}
+
+	handler, logs := newTestAuthHandlerWithLogs(t, authService)
+
+	_, err := handler.Register(
+		context.Background(),
+		&authv1.RegisterRequest{
+			Email:    "user@example.com",
+			Password: "password123",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	output := logs.String()
+
+	if !strings.Contains(output, "user registered") {
+		t.Fatal("expected registration success log")
+	}
+
+	if !strings.Contains(output, "user-123") {
+		t.Fatal("expected user ID in registration log")
+	}
+
+	if strings.Contains(output, "password123") {
+		t.Fatal("registration log contains password")
 	}
 }
 
@@ -118,12 +164,7 @@ func TestAuthHandler_Register_InvalidEmail(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -134,22 +175,16 @@ func TestAuthHandler_Register_InvalidEmail(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf(
-			"expected InvalidArgument, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected InvalidArgument, got %s", status.Code(err))
 	}
 
 	st, ok := status.FromError(err)
 	if !ok {
-		t.Fatalf("expected gRPC status error, got %v", err)
+		t.Fatalf("expected gRPC status error")
 	}
 
 	if st.Message() != service.ErrInvalidEmail.Error() {
-		t.Fatalf(
-			"unexpected error message: %q",
-			st.Message(),
-		)
+		t.Fatalf("unexpected error message: %q", st.Message())
 	}
 }
 
@@ -164,12 +199,7 @@ func TestAuthHandler_Register_InvalidPassword(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -180,10 +210,7 @@ func TestAuthHandler_Register_InvalidPassword(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.InvalidArgument {
-		t.Fatalf(
-			"expected InvalidArgument, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected InvalidArgument, got %s", status.Code(err))
 	}
 }
 
@@ -198,12 +225,7 @@ func TestAuthHandler_Register_EmailExists(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -214,10 +236,7 @@ func TestAuthHandler_Register_EmailExists(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.AlreadyExists {
-		t.Fatalf(
-			"expected AlreadyExists, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected AlreadyExists, got %s", status.Code(err))
 	}
 }
 
@@ -232,12 +251,7 @@ func TestAuthHandler_Register_InternalError(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Register(
 		context.Background(),
@@ -248,35 +262,22 @@ func TestAuthHandler_Register_InternalError(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Internal {
-		t.Fatalf(
-			"expected Internal, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Internal, got %s", status.Code(err))
 	}
 
 	st, ok := status.FromError(err)
 	if !ok {
-		t.Fatalf("expected gRPC status error, got %v", err)
+		t.Fatal("expected gRPC status error")
 	}
 
 	if st.Message() != "failed to register user" {
-		t.Fatalf(
-			"unexpected message: %q",
-			st.Message(),
-		)
+		t.Fatalf("unexpected message: %q", st.Message())
 	}
 }
 
 func TestAuthHandler_Login_Success(t *testing.T) {
 	createdAt := time.Date(
-		2026,
-		9,
-		19,
-		10,
-		0,
-		0,
-		0,
-		time.UTC,
+		2026, 9, 19, 10, 0, 0, 0, time.UTC,
 	)
 
 	expectedTokens := &security.TokenPair{
@@ -291,17 +292,11 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 			password string,
 		) (*domain.User, *security.TokenPair, error) {
 			if email != "user@example.com" {
-				t.Fatalf(
-					"unexpected email: %q",
-					email,
-				)
+				t.Fatalf("unexpected email: %q", email)
 			}
 
 			if password != "password123" {
-				t.Fatalf(
-					"unexpected password: %q",
-					password,
-				)
+				t.Fatal("unexpected password")
 			}
 
 			return &domain.User{
@@ -314,12 +309,7 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	response, err := handler.Login(
 		context.Background(),
@@ -343,10 +333,7 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 	}
 
 	if user.GetId() != "user-123" {
-		t.Fatalf(
-			"expected user-123, got %q",
-			user.GetId(),
-		)
+		t.Fatalf("unexpected user ID: %q", user.GetId())
 	}
 
 	tokens := response.GetTokens()
@@ -355,17 +342,65 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 	}
 
 	if tokens.GetAccessToken() != "access-token" {
-		t.Fatalf(
-			"unexpected access token: %q",
-			tokens.GetAccessToken(),
-		)
+		t.Fatal("unexpected access token")
 	}
 
 	if tokens.GetRefreshToken() != "refresh-token" {
-		t.Fatalf(
-			"unexpected refresh token: %q",
-			tokens.GetRefreshToken(),
-		)
+		t.Fatal("unexpected refresh token")
+	}
+}
+
+func TestAuthHandler_Login_LogsSuccess(t *testing.T) {
+	authService := &mockAuthService{
+		loginFn: func(
+			_ context.Context,
+			email string,
+			_ string,
+		) (*domain.User, *security.TokenPair, error) {
+			return &domain.User{
+					ID:    "user-123",
+					Email: email,
+				},
+				&security.TokenPair{
+					AccessToken:  "secret-access-token",
+					RefreshToken: "secret-refresh-token",
+				},
+				nil
+		},
+	}
+
+	handler, logs := newTestAuthHandlerWithLogs(t, authService)
+
+	_, err := handler.Login(
+		context.Background(),
+		&authv1.LoginRequest{
+			Email:    "user@example.com",
+			Password: "secret-password",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	output := logs.String()
+
+	if !strings.Contains(output, "user authenticated") {
+		t.Fatal("expected login success log")
+	}
+
+	if !strings.Contains(output, "user-123") {
+		t.Fatal("expected user ID in login log")
+	}
+
+	for _, secret := range []string{
+		"secret-password",
+		"secret-access-token",
+		"secret-refresh-token",
+	} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("login log contains sensitive value: %s", secret)
+		}
 	}
 }
 
@@ -380,12 +415,7 @@ func TestAuthHandler_Login_InvalidCredentials(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Login(
 		context.Background(),
@@ -396,10 +426,7 @@ func TestAuthHandler_Login_InvalidCredentials(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf(
-			"expected Unauthenticated, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Unauthenticated, got %s", status.Code(err))
 	}
 }
 
@@ -414,12 +441,7 @@ func TestAuthHandler_Login_InternalError(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Login(
 		context.Background(),
@@ -427,10 +449,7 @@ func TestAuthHandler_Login_InternalError(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Internal {
-		t.Fatalf(
-			"expected Internal, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Internal, got %s", status.Code(err))
 	}
 }
 
@@ -441,10 +460,7 @@ func TestAuthHandler_Refresh_Success(t *testing.T) {
 			refreshToken string,
 		) (*security.TokenPair, error) {
 			if refreshToken != "refresh-token" {
-				t.Fatalf(
-					"unexpected refresh token: %q",
-					refreshToken,
-				)
+				t.Fatal("unexpected refresh token")
 			}
 
 			return &security.TokenPair{
@@ -454,12 +470,7 @@ func TestAuthHandler_Refresh_Success(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	response, err := handler.Refresh(
 		context.Background(),
@@ -472,24 +483,61 @@ func TestAuthHandler_Refresh_Success(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if response == nil {
-		t.Fatal("expected response")
+	if response == nil || response.GetTokens() == nil {
+		t.Fatal("expected tokens response")
 	}
 
 	tokens := response.GetTokens()
 
 	if tokens.GetAccessToken() != "new-access-token" {
-		t.Fatalf(
-			"unexpected access token: %q",
-			tokens.GetAccessToken(),
-		)
+		t.Fatal("unexpected access token")
 	}
 
 	if tokens.GetRefreshToken() != "new-refresh-token" {
-		t.Fatalf(
-			"unexpected refresh token: %q",
-			tokens.GetRefreshToken(),
-		)
+		t.Fatal("unexpected refresh token")
+	}
+}
+
+func TestAuthHandler_Refresh_LogsSuccess(t *testing.T) {
+	authService := &mockAuthService{
+		refreshFn: func(
+			context.Context,
+			string,
+		) (*security.TokenPair, error) {
+			return &security.TokenPair{
+				AccessToken:  "secret-new-access-token",
+				RefreshToken: "secret-new-refresh-token",
+			}, nil
+		},
+	}
+
+	handler, logs := newTestAuthHandlerWithLogs(t, authService)
+
+	_, err := handler.Refresh(
+		context.Background(),
+		&authv1.RefreshRequest{
+			RefreshToken: "secret-old-refresh-token",
+		},
+	)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	output := logs.String()
+
+	if !strings.Contains(output, "refresh token rotated") {
+		t.Fatal("expected refresh rotation log")
+	}
+
+	for _, secret := range []string{
+		"secret-old-refresh-token",
+		"secret-new-access-token",
+		"secret-new-refresh-token",
+	} {
+		if strings.Contains(output, secret) {
+			t.Fatalf("refresh log contains sensitive value: %s", secret)
+		}
 	}
 }
 
@@ -503,12 +551,7 @@ func TestAuthHandler_Refresh_InvalidToken(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Refresh(
 		context.Background(),
@@ -518,10 +561,7 @@ func TestAuthHandler_Refresh_InvalidToken(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf(
-			"expected Unauthenticated, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Unauthenticated, got %s", status.Code(err))
 	}
 }
 
@@ -535,12 +575,7 @@ func TestAuthHandler_Refresh_InternalError(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.Refresh(
 		context.Background(),
@@ -550,10 +585,7 @@ func TestAuthHandler_Refresh_InternalError(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Internal {
-		t.Fatalf(
-			"expected Internal, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Internal, got %s", status.Code(err))
 	}
 }
 
@@ -563,22 +595,14 @@ func TestAuthHandler_ValidateAccessToken_Success(t *testing.T) {
 			accessToken string,
 		) (string, error) {
 			if accessToken != "access-token" {
-				t.Fatalf(
-					"unexpected access token: %q",
-					accessToken,
-				)
+				t.Fatal("unexpected access token")
 			}
 
 			return "user-123", nil
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	response, err := handler.ValidateAccessToken(
 		context.Background(),
@@ -592,10 +616,7 @@ func TestAuthHandler_ValidateAccessToken_Success(t *testing.T) {
 	}
 
 	if response.GetUserId() != "user-123" {
-		t.Fatalf(
-			"expected user-123, got %q",
-			response.GetUserId(),
-		)
+		t.Fatalf("unexpected user ID: %q", response.GetUserId())
 	}
 }
 
@@ -608,12 +629,7 @@ func TestAuthHandler_ValidateAccessToken_InvalidToken(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.ValidateAccessToken(
 		context.Background(),
@@ -623,10 +639,7 @@ func TestAuthHandler_ValidateAccessToken_InvalidToken(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Unauthenticated {
-		t.Fatalf(
-			"expected Unauthenticated, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Unauthenticated, got %s", status.Code(err))
 	}
 }
 
@@ -639,12 +652,7 @@ func TestAuthHandler_ValidateAccessToken_InternalError(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.ValidateAccessToken(
 		context.Background(),
@@ -654,23 +662,13 @@ func TestAuthHandler_ValidateAccessToken_InternalError(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Internal {
-		t.Fatalf(
-			"expected Internal, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Internal, got %s", status.Code(err))
 	}
 }
 
 func TestAuthHandler_GetUser_Success(t *testing.T) {
 	createdAt := time.Date(
-		2026,
-		9,
-		19,
-		10,
-		0,
-		0,
-		0,
-		time.UTC,
+		2026, 9, 19, 10, 0, 0, 0, time.UTC,
 	)
 
 	authService := &mockAuthService{
@@ -679,10 +677,7 @@ func TestAuthHandler_GetUser_Success(t *testing.T) {
 			userID string,
 		) (*domain.User, error) {
 			if userID != "user-123" {
-				t.Fatalf(
-					"unexpected user ID: %q",
-					userID,
-				)
+				t.Fatalf("unexpected user ID: %q", userID)
 			}
 
 			return &domain.User{
@@ -693,12 +688,7 @@ func TestAuthHandler_GetUser_Success(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	response, err := handler.GetUser(
 		context.Background(),
@@ -718,21 +708,15 @@ func TestAuthHandler_GetUser_Success(t *testing.T) {
 	}
 
 	if user.GetId() != "user-123" {
-		t.Fatalf(
-			"expected user-123, got %q",
-			user.GetId(),
-		)
+		t.Fatalf("unexpected user ID: %q", user.GetId())
 	}
 
 	if user.GetEmail() != "user@example.com" {
-		t.Fatalf(
-			"unexpected email: %q",
-			user.GetEmail(),
-		)
+		t.Fatalf("unexpected email: %q", user.GetEmail())
 	}
 
 	if !user.GetCreatedAt().AsTime().Equal(createdAt) {
-		t.Fatalf("unexpected created_at")
+		t.Fatal("unexpected created_at")
 	}
 }
 
@@ -746,12 +730,7 @@ func TestAuthHandler_GetUser_NotFound(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.GetUser(
 		context.Background(),
@@ -761,22 +740,16 @@ func TestAuthHandler_GetUser_NotFound(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.NotFound {
-		t.Fatalf(
-			"expected NotFound, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected NotFound, got %s", status.Code(err))
 	}
 
 	st, ok := status.FromError(err)
 	if !ok {
-		t.Fatalf("expected gRPC status error, got %v", err)
+		t.Fatal("expected gRPC status error")
 	}
 
 	if st.Message() != "user not found" {
-		t.Fatalf(
-			"unexpected message: %q",
-			st.Message(),
-		)
+		t.Fatalf("unexpected message: %q", st.Message())
 	}
 }
 
@@ -790,12 +763,7 @@ func TestAuthHandler_GetUser_InternalError(t *testing.T) {
 		},
 	}
 
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-
-	handler := NewAuthHandler(
-		authService,
-		logger,
-	)
+	handler := newTestAuthHandler(t, authService)
 
 	_, err := handler.GetUser(
 		context.Background(),
@@ -805,9 +773,6 @@ func TestAuthHandler_GetUser_InternalError(t *testing.T) {
 	)
 
 	if status.Code(err) != codes.Internal {
-		t.Fatalf(
-			"expected Internal, got %s",
-			status.Code(err),
-		)
+		t.Fatalf("expected Internal, got %s", status.Code(err))
 	}
 }

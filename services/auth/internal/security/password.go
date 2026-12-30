@@ -19,10 +19,12 @@ const (
 	saltLength   uint32 = 16
 )
 
+var readPasswordSalt = rand.Read
+
 func HashPassword(password string) (string, error) {
 	salt := make([]byte, saltLength)
 
-	if _, err := rand.Read(salt); err != nil {
+	if _, err := readPasswordSalt(salt); err != nil {
 		return "", fmt.Errorf("security: generate password salt: %w", err)
 	}
 

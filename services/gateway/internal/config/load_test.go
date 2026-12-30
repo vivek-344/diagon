@@ -22,6 +22,7 @@ func TestLoad(t *testing.T) {
 APP_NAME=api-gateway
 APP_ENV=production
 APP_VERSION=1.2.3
+LOG_LEVEL=warn
 HTTP_PORT=8080
 SHUTDOWN_TIMEOUT=15s
 AUTH_GRPC_ADDRESS=localhost:50051
@@ -31,6 +32,7 @@ AUTH_GRPC_ADDRESS=localhost:50051
 					Name:            "api-gateway",
 					Env:             "production",
 					Version:         "1.2.3",
+					LogLevel:        "warn",
 					HTTPPort:        8080,
 					ShutdownTimeout: 15 * time.Second,
 				},
@@ -49,6 +51,7 @@ APP_NAME=api-gateway
 					Name:            "api-gateway",
 					Env:             "development",
 					Version:         "dev",
+					LogLevel:        "info",
 					HTTPPort:        8080,
 					ShutdownTimeout: 10 * time.Second,
 				},
@@ -65,7 +68,8 @@ APP_NAME=api-gateway
 			env: map[string]string{
 				"APP_ENV":           "staging",
 				"APP_VERSION":       "2.0.0",
-				"HTTP_PORT":         "9090",
+				"LOG_LEVEL":         "debug",
+				"HTTP_PORT":         "9092",
 				"SHUTDOWN_TIMEOUT":  "30s",
 				"AUTH_GRPC_ADDRESS": "auth:50051",
 			},
@@ -74,7 +78,8 @@ APP_NAME=api-gateway
 					Name:            "api-gateway",
 					Env:             "staging",
 					Version:         "2.0.0",
-					HTTPPort:        9090,
+					LogLevel:        "debug",
+					HTTPPort:        9092,
 					ShutdownTimeout: 30 * time.Second,
 				},
 				Auth: AuthConfig{
@@ -92,6 +97,7 @@ APP_NAME=api-gateway
 					Name:            "api-gateway",
 					Env:             "development",
 					Version:         "dev",
+					LogLevel:        "info",
 					HTTPPort:        8080,
 					ShutdownTimeout: 10 * time.Second,
 				},
@@ -114,6 +120,14 @@ APP_NAME=api-gateway
 AUTH_GRPC_ADDRESS=
 `,
 			wantErr: "config: AUTH_GRPC_ADDRESS is required",
+		},
+		{
+			name: "invalid log level",
+			config: `
+APP_NAME=api-gateway
+LOG_LEVEL=verbose
+`,
+			wantErr: `config: invalid LOG_LEVEL: "verbose"`,
 		},
 		{
 			name: "invalid http port above maximum",
@@ -159,7 +173,7 @@ SHUTDOWN_TIMEOUT=-5s
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// Ensure tests do not accidentally use the project's .env.
+			// Prevent tests from accidentally loading the project's .env.
 			t.Setenv(
 				"CONFIG_FILE",
 				filepath.Join(
@@ -173,7 +187,9 @@ SHUTDOWN_TIMEOUT=-5s
 				"APP_NAME",
 				"APP_ENV",
 				"APP_VERSION",
+				"LOG_LEVEL",
 				"HTTP_PORT",
+				"METRICS_PORT",
 				"SHUTDOWN_TIMEOUT",
 				"AUTH_GRPC_ADDRESS",
 			} {
@@ -185,7 +201,7 @@ SHUTDOWN_TIMEOUT=-5s
 				t.Setenv(key, value)
 			}
 
-			// If this test provides a config file, create it.
+			// Create and configure a temporary config file when provided.
 			if tt.config != "" {
 				configFile := filepath.Join(
 					t.TempDir(),
@@ -263,6 +279,14 @@ SHUTDOWN_TIMEOUT=-5s
 					"App.Version = %q, want %q",
 					got.App.Version,
 					tt.want.App.Version,
+				)
+			}
+
+			if got.App.LogLevel != tt.want.App.LogLevel {
+				t.Errorf(
+					"App.LogLevel = %q, want %q",
+					got.App.LogLevel,
+					tt.want.App.LogLevel,
 				)
 			}
 

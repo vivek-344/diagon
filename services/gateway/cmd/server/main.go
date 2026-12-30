@@ -2,32 +2,34 @@ package main
 
 import (
 	"context"
-	"errors"
-	"log/slog"
-	"net/http"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/vivek-344/diagon/services/gateway/internal/client"
+	"github.com/vivek-344/diagon/services/gateway/internal/app"
 	"github.com/vivek-344/diagon/services/gateway/internal/config"
-	"github.com/vivek-344/diagon/services/gateway/internal/handler"
-	"github.com/vivek-344/diagon/services/gateway/internal/middleware"
-	"github.com/vivek-344/diagon/services/gateway/internal/server"
+	"github.com/vivek-344/diagon/services/gateway/internal/logging"
+	"github.com/vivek-344/diagon/services/gateway/internal/telemetry"
 )
 
 func main() {
-	logger := slog.New(
-		slog.NewJSONHandler(os.Stdout, nil),
-	)
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "gateway service failed: %v\n", err)
+		os.Exit(1)
+	}
+}
 
+func run() error {
 	cfg, err := config.Load()
 	if err != nil {
-		logger.Error(
-			"failed to load config",
-			"error", err,
-		)
-		os.Exit(1)
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	logger, err := logging.New(cfg.App.LogLevel)
+	if err != nil {
+		return fmt.Errorf("initialize logger: %w", err)
 	}
 
 	logger = logger.With(
@@ -36,31 +38,57 @@ func main() {
 		"env", cfg.App.Env,
 	)
 
-	authClient, err := client.NewAuthClient(
-		cfg.Auth.GRPCAddress,
-	)
-	if err != nil {
-		logger.Error(
-			"failed to create auth client",
-			"error", err,
-		)
-		os.Exit(1)
+	shutdownTelemetry := func(context.Context) error {
+		return nil
 	}
-	defer authClient.Close()
 
-	authMiddleware := middleware.NewAuthMiddleware(
-		authClient,
-	)
+	if cfg.Telemetry.Enabled {
+		initCtx, cancel := context.WithTimeout(
+			context.Background(),
+			10*time.Second,
+		)
 
-	authHandler := handler.NewAuthHandler(
-		authClient,
-	)
+		tp, err := telemetry.NewTracerProvider(
+			initCtx,
+			cfg.Telemetry.Service,
+			cfg.Telemetry.Endpoint,
+		)
 
-	httpServer := server.NewHTTPServer(
-		cfg.App.HTTPPort,
-		authHandler,
-		authMiddleware,
-	)
+		cancel()
+
+		if err != nil {
+			return fmt.Errorf("initialize telemetry: %w", err)
+		}
+
+		logger.Info(
+			"opentelemetry initialized",
+			"endpoint", cfg.Telemetry.Endpoint,
+		)
+
+		shutdownTelemetry = tp.Shutdown
+	}
+
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(
+			context.Background(),
+			5*time.Second,
+		)
+		defer cancel()
+
+		if err := shutdownTelemetry(shutdownCtx); err != nil {
+			logger.Error(
+				"failed to shutdown telemetry",
+				"error", err,
+			)
+		}
+	}()
+
+	a, err := app.New(cfg, logger)
+	if err != nil {
+		return fmt.Errorf("create gateway app: %w", err)
+	}
+	defer a.Close()
+	logger.Info("gateway application initialized")
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -69,48 +97,9 @@ func main() {
 	)
 	defer stop()
 
-	serverErr := make(chan error, 1)
-
-	go func() {
-		logger.Info(
-			"gateway http server listening",
-			"address", httpServer.Addr,
-		)
-
-		serverErr <- httpServer.ListenAndServe()
-	}()
-
-	select {
-	case err := <-serverErr:
-		if !errors.Is(err, http.ErrServerClosed) {
-			logger.Error(
-				"gateway http server stopped",
-				"error", err,
-			)
-			os.Exit(1)
-		}
-
-	case <-ctx.Done():
-		logger.Info(
-			"shutting down gateway",
-		)
-
-		shutdownCtx, cancel := context.WithTimeout(
-			context.Background(),
-			cfg.App.ShutdownTimeout,
-		)
-		defer cancel()
-
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
-			logger.Error(
-				"failed to shutdown gateway http server",
-				"error", err,
-			)
-			os.Exit(1)
-		}
-
-		logger.Info(
-			"gateway shutdown complete",
-		)
+	if err := a.Run(ctx); err != nil {
+		return fmt.Errorf("run gateway service: %w", err)
 	}
+
+	return nil
 }

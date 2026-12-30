@@ -38,6 +38,16 @@ func (a AppConfig) validate() error {
 		v.Add(fmt.Errorf("config: invalid GRPC_PORT: %v", a.GRPCPort))
 	}
 
+	if !isPortValid(a.MetricsPort) {
+		v.Add(fmt.Errorf("config: invalid METRICS_PORT: %v", a.MetricsPort))
+	}
+
+	switch strings.ToLower(a.LogLevel) {
+	case "debug", "info", "warn", "error":
+	default:
+		v.Add(fmt.Errorf("config: invalid LOG_LEVEL: %q", a.LogLevel))
+	}
+
 	if a.ShutdownTimeout <= 0 {
 		v.Add(fmt.Errorf("config: invalid SHUTDOWN_TIMEOUT: %v", a.ShutdownTimeout))
 	}

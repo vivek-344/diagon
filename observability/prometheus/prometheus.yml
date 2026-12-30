@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets:
+          - "localhost:9090"
+
+  - job_name: "diagon-auth"
+    static_configs:
+      - targets:
+          - "auth:9090"
+
+  - job_name: "diagon-gateway"
+    static_configs:
+      - targets:
+          - "gateway:9090"

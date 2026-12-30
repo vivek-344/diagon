@@ -5,8 +5,10 @@ import (
 	"fmt"
 
 	authv1 "github.com/vivek-344/diagon/gen/auth/v1"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health/grpc_health_v1"
 )
 
 type AuthClient struct {
@@ -21,6 +23,9 @@ func NewAuthClient(
 		address,
 		grpc.WithTransportCredentials(
 			insecure.NewCredentials(),
+		),
+		grpc.WithStatsHandler(
+			otelgrpc.NewClientHandler(),
 		),
 	)
 	if err != nil {
@@ -45,6 +50,8 @@ func (c *AuthClient) Register(
 	email string,
 	password string,
 ) (*authv1.RegisterResponse, error) {
+	ctx = withRequestIDMetadata(ctx)
+
 	return c.client.Register(
 		ctx,
 		&authv1.RegisterRequest{
@@ -59,6 +66,8 @@ func (c *AuthClient) Login(
 	email string,
 	password string,
 ) (*authv1.LoginResponse, error) {
+	ctx = withRequestIDMetadata(ctx)
+
 	return c.client.Login(
 		ctx,
 		&authv1.LoginRequest{
@@ -72,6 +81,8 @@ func (c *AuthClient) Refresh(
 	ctx context.Context,
 	refreshToken string,
 ) (*authv1.RefreshResponse, error) {
+	ctx = withRequestIDMetadata(ctx)
+
 	return c.client.Refresh(
 		ctx,
 		&authv1.RefreshRequest{
@@ -84,6 +95,8 @@ func (c *AuthClient) ValidateAccessToken(
 	ctx context.Context,
 	accessToken string,
 ) (*authv1.ValidateAccessTokenResponse, error) {
+	ctx = withRequestIDMetadata(ctx)
+
 	return c.client.ValidateAccessToken(
 		ctx,
 		&authv1.ValidateAccessTokenRequest{
@@ -96,10 +109,38 @@ func (c *AuthClient) GetUser(
 	ctx context.Context,
 	userID string,
 ) (*authv1.GetUserResponse, error) {
+	ctx = withRequestIDMetadata(ctx)
+
 	return c.client.GetUser(
 		ctx,
 		&authv1.GetUserRequest{
 			UserId: userID,
 		},
 	)
+}
+
+func (c *AuthClient) CheckReady(
+	ctx context.Context,
+) error {
+	client := grpc_health_v1.NewHealthClient(c.conn)
+
+	response, err := client.Check(
+		ctx,
+		&grpc_health_v1.HealthCheckRequest{},
+	)
+	if err != nil {
+		return fmt.Errorf(
+			"auth health check: %w",
+			err,
+		)
+	}
+
+	if response.GetStatus() != grpc_health_v1.HealthCheckResponse_SERVING {
+		return fmt.Errorf(
+			"auth service is not serving: %s",
+			response.GetStatus(),
+		)
+	}
+
+	return nil
 }

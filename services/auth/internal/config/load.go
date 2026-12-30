@@ -9,15 +9,18 @@ import (
 )
 
 const (
-	DefaultGRPCPort = 50051
-	DefaultDBPort   = 5432
+	DefaultGRPCPort    = 50051
+	DefaultMetricsPort = 9090
+	DefaultDBPort      = 5432
 )
 
 func Load() (*Config, error) {
 	v := viper.New()
 
 	configFile := os.Getenv("CONFIG_FILE")
-	if configFile == "" {
+	optionalConfigFile := configFile == ""
+
+	if optionalConfigFile {
 		configFile = ".env"
 	}
 
@@ -25,9 +28,13 @@ func Load() (*Config, error) {
 	v.SetConfigType("env")
 
 	if err := v.ReadInConfig(); err != nil {
-		var notFoundErr viper.ConfigFileNotFoundError
-		if !errors.As(err, &notFoundErr) {
-			return nil, fmt.Errorf("bootstrap: read config: %w", err)
+		// The default .env file is optional.
+		// Explicitly configured files must exist.
+		if !optionalConfigFile || !errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf(
+				"bootstrap: read config: %w",
+				err,
+			)
 		}
 	}
 
@@ -40,11 +47,17 @@ func Load() (*Config, error) {
 	var cfg Config
 
 	if err := v.Unmarshal(&cfg); err != nil {
-		return nil, fmt.Errorf("bootstrap: unmarshal config: %w", err)
+		return nil, fmt.Errorf(
+			"bootstrap: unmarshal config: %w",
+			err,
+		)
 	}
 
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("bootstrap: validate config: %w", err)
+		return nil, fmt.Errorf(
+			"bootstrap: validate config: %w",
+			err,
+		)
 	}
 
 	return &cfg, nil
@@ -54,6 +67,8 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("APP_ENV", EnvDevelopment)
 	v.SetDefault("APP_VERSION", "dev")
 	v.SetDefault("GRPC_PORT", DefaultGRPCPort)
+	v.SetDefault("METRICS_PORT", DefaultMetricsPort)
+	v.SetDefault("LOG_LEVEL", "info")
 	v.SetDefault("SHUTDOWN_TIMEOUT", "10s")
 
 	v.SetDefault("DB_PORT", DefaultDBPort)
@@ -64,6 +79,10 @@ func setDefaults(v *viper.Viper) {
 
 	v.SetDefault("REDIS_ADDRESS", "localhost:6379")
 	v.SetDefault("REDIS_DB", 0)
+
+	v.SetDefault("OTEL_ENABLED", false)
+	v.SetDefault("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317")
+	v.SetDefault("OTEL_SERVICE_NAME", "diagon-auth")
 }
 
 func bindEnv(v *viper.Viper) error {
@@ -72,6 +91,8 @@ func bindEnv(v *viper.Viper) error {
 		"APP_ENV",
 		"APP_VERSION",
 		"GRPC_PORT",
+		"METRICS_PORT",
+		"LOG_LEVEL",
 		"SHUTDOWN_TIMEOUT",
 
 		"DB_HOST",
@@ -89,6 +110,10 @@ func bindEnv(v *viper.Viper) error {
 		"REDIS_ADDRESS",
 		"REDIS_PASSWORD",
 		"REDIS_DB",
+
+		"OTEL_ENABLED",
+		"OTEL_EXPORTER_OTLP_ENDPOINT",
+		"OTEL_SERVICE_NAME",
 	}
 
 	for _, key := range keys {

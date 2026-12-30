@@ -20,10 +20,11 @@ const (
 )
 
 type Config struct {
-	App   AppConfig   `mapstructure:",squash"`
-	DB    DBConfig    `mapstructure:",squash"`
-	JWT   JWTConfig   `mapstructure:",squash"`
-	Redis RedisConfig `mapstructure:",squash"`
+	App       AppConfig       `mapstructure:",squash"`
+	DB        DBConfig        `mapstructure:",squash"`
+	JWT       JWTConfig       `mapstructure:",squash"`
+	Redis     RedisConfig     `mapstructure:",squash"`
+	Telemetry TelemetryConfig `mapstructure:",squash"`
 }
 
 type AppConfig struct {
@@ -31,6 +32,8 @@ type AppConfig struct {
 	Env             Environment   `mapstructure:"APP_ENV"`
 	Version         string        `mapstructure:"APP_VERSION"`
 	GRPCPort        int           `mapstructure:"GRPC_PORT"`
+	MetricsPort     int           `mapstructure:"METRICS_PORT"`
+	LogLevel        string        `mapstructure:"LOG_LEVEL"`
 	ShutdownTimeout time.Duration `mapstructure:"SHUTDOWN_TIMEOUT"`
 }
 
@@ -54,4 +57,10 @@ type RedisConfig struct {
 	Address  string `mapstructure:"REDIS_ADDRESS"`
 	Password string `mapstructure:"REDIS_PASSWORD"`
 	DB       int    `mapstructure:"REDIS_DB"`
+}
+
+type TelemetryConfig struct {
+	Enabled  bool   `mapstructure:"OTEL_ENABLED"`
+	Endpoint string `mapstructure:"OTEL_EXPORTER_OTLP_ENDPOINT"`
+	Service  string `mapstructure:"OTEL_SERVICE_NAME"`
 }

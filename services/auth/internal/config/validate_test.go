@@ -13,6 +13,8 @@ func validConfig() Config {
 			Name:            "auth-service",
 			Env:             EnvDevelopment,
 			GRPCPort:        50051,
+			MetricsPort:     9090,
+			LogLevel:        "info",
 			ShutdownTimeout: 10 * time.Second,
 		},
 		DB: DBConfig{
@@ -75,6 +77,17 @@ func TestConfig_Validate(t *testing.T) {
 			}(),
 			wantErrs: []string{
 				"config: invalid GRPC_PORT: 0",
+			},
+		},
+		{
+			name: "invalid metrics port",
+			config: func() Config {
+				cfg := validConfig()
+				cfg.App.MetricsPort = 0
+				return cfg
+			}(),
+			wantErrs: []string{
+				"config: invalid METRICS_PORT: 0",
 			},
 		},
 		{
@@ -213,6 +226,7 @@ func TestConfig_Validate(t *testing.T) {
 				"config: APP_NAME is required",
 				`config: invalid APP_ENV: "invalid"`,
 				"config: invalid GRPC_PORT: 0",
+				"config: invalid METRICS_PORT: 0",
 				"config: invalid SHUTDOWN_TIMEOUT: 0s",
 				"config: DB_HOST is required",
 				"config: DB_USER is required",

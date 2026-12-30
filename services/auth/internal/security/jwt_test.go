@@ -1,6 +1,8 @@
 package security
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -424,5 +426,56 @@ func TestTokenManager_MissingRefreshTokenJTI(t *testing.T) {
 		tokenString,
 	); err == nil {
 		t.Fatal("expected missing refresh token JTI error")
+	}
+}
+
+func TestTokenManager_GenerateTokenPair_AccessSigningFailure(t *testing.T) {
+	manager := NewTokenManager(
+		"test-signing-key",
+		time.Minute,
+		time.Hour,
+	)
+
+	manager.signToken = func(*jwt.Token, []byte) (string, error) {
+		return "", errors.New("signing failed")
+	}
+
+	pair, err := manager.GenerateTokenPair("user-123")
+	if err == nil {
+		t.Fatal("expected signing error")
+	}
+	if pair != nil {
+		t.Fatal("expected nil token pair")
+	}
+	if !strings.Contains(err.Error(), "generate access token") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestTokenManager_GenerateTokenPair_RefreshSigningFailure(t *testing.T) {
+	manager := NewTokenManager(
+		"test-signing-key",
+		time.Minute,
+		time.Hour,
+	)
+
+	calls := 0
+	manager.signToken = func(token *jwt.Token, key []byte) (string, error) {
+		calls++
+		if calls == 2 {
+			return "", errors.New("signing failed")
+		}
+		return token.SignedString(key)
+	}
+
+	pair, err := manager.GenerateTokenPair("user-123")
+	if err == nil {
+		t.Fatal("expected signing error")
+	}
+	if pair != nil {
+		t.Fatal("expected nil token pair")
+	}
+	if !strings.Contains(err.Error(), "generate refresh token") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

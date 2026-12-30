@@ -39,11 +39,19 @@ func (h *AuthHandler) Register(
 		req.GetPassword(),
 	)
 	if err != nil {
-		h.logger.Error(
-			"failed to register user",
-			"error", err,
-			"email", req.GetEmail(),
-		)
+		if errors.Is(err, service.ErrInvalidEmail) ||
+			errors.Is(err, service.ErrInvalidPassword) ||
+			errors.Is(err, service.ErrEmailExists) {
+			h.logger.Warn(
+				"registration rejected",
+				"reason", err.Error(),
+			)
+		} else {
+			h.logger.Error(
+				"failed to register user",
+				"error", err,
+			)
+		}
 
 		switch {
 		case errors.Is(err, service.ErrInvalidEmail):
@@ -72,6 +80,11 @@ func (h *AuthHandler) Register(
 		}
 	}
 
+	h.logger.Info(
+		"user registered",
+		"user_id", user.ID,
+	)
+
 	return &authv1.RegisterResponse{
 		User: &authv1.User{
 			Id:        user.ID,
@@ -91,26 +104,29 @@ func (h *AuthHandler) Login(
 		req.GetPassword(),
 	)
 	if err != nil {
-		h.logger.Error(
-			"failed to login user",
-			"error", err,
-			"email", req.GetEmail(),
-		)
-
-		switch {
-		case errors.Is(err, service.ErrInvalidCredentials):
+		if errors.Is(err, service.ErrInvalidCredentials) {
+			h.logger.Warn("login rejected")
 			return nil, status.Error(
 				codes.Unauthenticated,
 				err.Error(),
 			)
-
-		default:
-			return nil, status.Error(
-				codes.Internal,
-				"failed to authenticate user",
-			)
 		}
+
+		h.logger.Error(
+			"failed to login user",
+			"error", err,
+		)
+
+		return nil, status.Error(
+			codes.Internal,
+			"failed to authenticate user",
+		)
 	}
+
+	h.logger.Info(
+		"user authenticated",
+		"user_id", user.ID,
+	)
 
 	return &authv1.LoginResponse{
 		User: &authv1.User{
@@ -134,23 +150,26 @@ func (h *AuthHandler) Refresh(
 		req.GetRefreshToken(),
 	)
 	if err != nil {
-		h.logger.Error(
-			"failed to refresh token",
-			"error", err,
-		)
-
 		if errors.Is(err, service.ErrInvalidRefreshToken) {
+			h.logger.Warn("refresh token rejected")
 			return nil, status.Error(
 				codes.Unauthenticated,
 				err.Error(),
 			)
 		}
 
+		h.logger.Error(
+			"failed to refresh token",
+			"error", err,
+		)
+
 		return nil, status.Error(
 			codes.Internal,
 			"failed to refresh token",
 		)
 	}
+
+	h.logger.Info("refresh token rotated")
 
 	return &authv1.RefreshResponse{
 		Tokens: &authv1.TokenPair{
@@ -168,17 +187,18 @@ func (h *AuthHandler) ValidateAccessToken(
 		req.GetAccessToken(),
 	)
 	if err != nil {
-		h.logger.Error(
-			"failed to validate access token",
-			"error", err,
-		)
-
 		if errors.Is(err, service.ErrInvalidAccessToken) {
+			h.logger.Warn("invalid access token")
 			return nil, status.Error(
 				codes.Unauthenticated,
 				err.Error(),
 			)
 		}
+
+		h.logger.Error(
+			"failed to validate access token",
+			"error", err,
+		)
 
 		return nil, status.Error(
 			codes.Internal,
@@ -200,25 +220,28 @@ func (h *AuthHandler) GetUser(
 		req.GetUserId(),
 	)
 	if err != nil {
+		if errors.Is(err, service.ErrUserNotFound) {
+			h.logger.Warn(
+				"user lookup returned no result",
+				"user_id", req.GetUserId(),
+			)
+
+			return nil, status.Error(
+				codes.NotFound,
+				"user not found",
+			)
+		}
+
 		h.logger.Error(
 			"failed to get user",
 			"error", err,
 			"user_id", req.GetUserId(),
 		)
 
-		switch {
-		case errors.Is(err, service.ErrUserNotFound):
-			return nil, status.Error(
-				codes.NotFound,
-				"user not found",
-			)
-
-		default:
-			return nil, status.Error(
-				codes.Internal,
-				"failed to get user",
-			)
-		}
+		return nil, status.Error(
+			codes.Internal,
+			"failed to get user",
+		)
 	}
 
 	return &authv1.GetUserResponse{
