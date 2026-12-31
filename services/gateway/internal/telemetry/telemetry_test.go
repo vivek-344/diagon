@@ -3,27 +3,45 @@ package telemetry
 import (
 	"context"
 	"testing"
-	"time"
 
 	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
+
+type testSpanExporter struct{}
+
+func (e *testSpanExporter) ExportSpans(
+	_ context.Context,
+	_ []sdktrace.ReadOnlySpan,
+) error {
+	return nil
+}
+
+func (e *testSpanExporter) Shutdown(
+	_ context.Context,
+) error {
+	return nil
+}
 
 func TestNewTracerProvider(t *testing.T) {
 	previousProvider := otel.GetTracerProvider()
+	previousPropagator := otel.GetTextMapPropagator()
 
-	ctx, cancel := context.WithTimeout(
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previousProvider)
+		otel.SetTextMapPropagator(previousPropagator)
+	})
+
+	provider, err := newTracerProvider(
 		context.Background(),
-		5*time.Second,
-	)
-	defer cancel()
-
-	provider, err := NewTracerProvider(
-		ctx,
 		"diagon-gateway-test",
-		"localhost:4317",
+		&testSpanExporter{},
 	)
 	if err != nil {
-		t.Fatalf("expected tracer provider creation to succeed: %v", err)
+		t.Fatalf(
+			"expected tracer provider creation to succeed: %v",
+			err,
+		)
 	}
 
 	if provider == nil {
@@ -31,18 +49,18 @@ func TestNewTracerProvider(t *testing.T) {
 	}
 
 	tracer := provider.Tracer("gateway-test")
-	_, span := tracer.Start(ctx, "test-operation")
+
+	_, span := tracer.Start(
+		context.Background(),
+		"test-operation",
+	)
 	span.End()
 
-	shutdownCtx, shutdownCancel := context.WithTimeout(
-		context.Background(),
-		5*time.Second,
-	)
-	defer shutdownCancel()
-
-	if err := provider.Shutdown(shutdownCtx); err != nil {
-		t.Fatalf("shutdown failed: %v", err)
+	if err := provider.ForceFlush(context.Background()); err != nil {
+		t.Fatalf("force flush failed: %v", err)
 	}
 
-	otel.SetTracerProvider(previousProvider)
+	if err := provider.Shutdown(context.Background()); err != nil {
+		t.Fatalf("shutdown failed: %v", err)
+	}
 }

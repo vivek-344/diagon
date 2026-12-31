@@ -29,6 +29,21 @@ func NewTracerProvider(
 		)
 	}
 
+	tp, err := newTracerProvider(ctx, serviceName, exporter)
+	if err != nil {
+		_ = exporter.Shutdown(ctx)
+
+		return nil, err
+	}
+
+	return tp, nil
+}
+
+func newTracerProvider(
+	ctx context.Context,
+	serviceName string,
+	exporter sdktrace.SpanExporter,
+) (*sdktrace.TracerProvider, error) {
 	res, err := resource.New(
 		ctx,
 		resource.WithAttributes(
