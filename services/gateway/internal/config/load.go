@@ -41,9 +41,12 @@ func Load() (*Config, error) {
 			HTTPPort:    v.GetInt("HTTP_PORT"),
 			MetricsPort: v.GetInt("METRICS_PORT"),
 			LogLevel:    v.GetString("LOG_LEVEL"),
+			TLSCertFile: v.GetString("HTTP_TLS_CERT_FILE"),
+			TLSKeyFile:  v.GetString("HTTP_TLS_KEY_FILE"),
 		},
 		Auth: AuthConfig{
 			GRPCAddress: v.GetString("AUTH_GRPC_ADDRESS"),
+			TLSCAFile:   v.GetString("AUTH_TLS_CA_FILE"),
 		},
 		Telemetry: TelemetryConfig{
 			Enabled:  v.GetBool("OTEL_ENABLED"),
@@ -97,6 +100,9 @@ func bindEnv(v *viper.Viper) error {
 		"OTEL_ENABLED",
 		"OTEL_EXPORTER_OTLP_ENDPOINT",
 		"OTEL_SERVICE_NAME",
+		"AUTH_TLS_CA_FILE",
+		"HTTP_TLS_CERT_FILE",
+		"HTTP_TLS_KEY_FILE",
 	}
 
 	for _, key := range keys {

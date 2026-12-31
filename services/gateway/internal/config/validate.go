@@ -52,6 +52,12 @@ func (a AppConfig) validate() error {
 		)
 	}
 
+	if (a.TLSCertFile == "") != (a.TLSKeyFile == "") {
+		return fmt.Errorf(
+			"config: HTTP_TLS_CERT_FILE and HTTP_TLS_KEY_FILE must be set together",
+		)
+	}
+
 	return nil
 }
 

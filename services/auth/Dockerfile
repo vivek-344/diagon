@@ -20,4 +20,6 @@ COPY --from=builder /out/auth /app/auth
 
 EXPOSE 50051 9090
 
+USER 65532:65532
+
 ENTRYPOINT ["/app/auth"]

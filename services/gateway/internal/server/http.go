@@ -13,6 +13,9 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
+// credentialRequestLimit is the per-IP limit per minute on register and login.
+const credentialRequestLimit = 10
+
 func NewHTTPServer(
 	port int,
 	logger *slog.Logger,
@@ -23,14 +26,19 @@ func NewHTTPServer(
 ) *http.Server {
 	mux := http.NewServeMux()
 
+	credentialLimiter := middleware.NewRateLimiter(
+		credentialRequestLimit,
+		time.Minute,
+	)
+
 	mux.HandleFunc(
 		"POST /api/v1/auth/register",
-		authHandler.Register,
+		credentialLimiter.Limit(authHandler.Register),
 	)
 
 	mux.HandleFunc(
 		"POST /api/v1/auth/login",
-		authHandler.Login,
+		credentialLimiter.Limit(authHandler.Login),
 	)
 
 	mux.HandleFunc(
@@ -93,5 +101,7 @@ func NewHTTPServer(
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      15 * time.Second,
 	}
 }

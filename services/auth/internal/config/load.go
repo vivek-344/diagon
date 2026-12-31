@@ -94,6 +94,8 @@ func bindEnv(v *viper.Viper) error {
 		"METRICS_PORT",
 		"LOG_LEVEL",
 		"SHUTDOWN_TIMEOUT",
+		"GRPC_TLS_CERT_FILE",
+		"GRPC_TLS_KEY_FILE",
 
 		"DB_HOST",
 		"DB_PORT",

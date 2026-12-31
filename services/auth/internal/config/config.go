@@ -35,6 +35,8 @@ type AppConfig struct {
 	MetricsPort     int           `mapstructure:"METRICS_PORT"`
 	LogLevel        string        `mapstructure:"LOG_LEVEL"`
 	ShutdownTimeout time.Duration `mapstructure:"SHUTDOWN_TIMEOUT"`
+	GRPCTLSCertFile string        `mapstructure:"GRPC_TLS_CERT_FILE"`
+	GRPCTLSKeyFile  string        `mapstructure:"GRPC_TLS_KEY_FILE"`
 }
 
 type DBConfig struct {

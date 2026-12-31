@@ -11,7 +11,7 @@ services:
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
 
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
 
     volumes:
       - diagon-postgres-data:/var/lib/postgresql
@@ -21,7 +21,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "pg_isready -U ${POSTGRES_ADMIN_USER} -d ${POSTGRES_DB}",
+          "pg_isready -h 127.0.0.1 -U ${POSTGRES_ADMIN_USER} -d ${POSTGRES_DB}",
         ]
       interval: 5s
       timeout: 5s
@@ -33,7 +33,7 @@ services:
     restart: unless-stopped
 
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
     volumes:
       - diagon-redis-data:/data
@@ -45,6 +45,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  migrate-auth:
+    image: migrate/migrate:v4.18.3
+    container_name: diagon-migrate-auth
+
+    command:
+      - "-path=/migrations"
+      - "-database=postgres://auth_user:${AUTH_DB_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable&search_path=auth"
+      - "up"
+
+    volumes:
+      - ./migrations/auth:/migrations:ro
+
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   auth:
     build:
@@ -83,11 +99,19 @@ services:
       OTEL_SERVICE_NAME: diagon-auth
       METRICS_PORT: 9090
 
+      GRPC_TLS_CERT_FILE: ${GRPC_TLS_CERT_FILE:-}
+      GRPC_TLS_KEY_FILE: ${GRPC_TLS_KEY_FILE:-}
+
     ports:
-      - "50051:50051"
-      - "9091:9090"
+      - "127.0.0.1:50051:50051"
+      - "127.0.0.1:9091:9090"
+
+    volumes:
+      - ./certs:/certs:ro
 
     depends_on:
+      migrate-auth:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -118,9 +142,16 @@ services:
       OTEL_SERVICE_NAME: diagon-gateway
       METRICS_PORT: 9090
 
+      AUTH_TLS_CA_FILE: ${AUTH_TLS_CA_FILE:-}
+      HTTP_TLS_CERT_FILE: ${HTTP_TLS_CERT_FILE:-}
+      HTTP_TLS_KEY_FILE: ${HTTP_TLS_KEY_FILE:-}
+
     ports:
-      - "8080:8080"
-      - "9092:9090"
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9092:9090"
+
+    volumes:
+      - ./certs:/certs:ro
 
     depends_on:
       auth:
@@ -134,17 +165,17 @@ services:
     restart: unless-stopped
 
     ports:
-      - "16686:16686"
-      - "4317:4317"
-      - "4318:4318"
+      - "127.0.0.1:16686:16686"
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v3.17.0
     container_name: diagon-prometheus
     restart: unless-stopped
 
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
 
     volumes:
       - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -154,12 +185,12 @@ services:
       - gateway
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:13.4.1
     container_name: diagon-grafana
     restart: unless-stopped
 
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
     volumes:
       - diagon-grafana-data:/var/lib/grafana

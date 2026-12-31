@@ -27,7 +27,13 @@ func (a *App) Run(ctx context.Context) error {
 				"address", srv.Addr,
 			)
 
-			err := srv.ListenAndServe()
+			var err error
+
+			if srv.TLSConfig != nil {
+				err = srv.ListenAndServeTLS("", "")
+			} else {
+				err = srv.ListenAndServe()
+			}
 
 			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				serverErrors <- err

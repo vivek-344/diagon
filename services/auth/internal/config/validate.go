@@ -52,6 +52,10 @@ func (a AppConfig) validate() error {
 		v.Add(fmt.Errorf("config: invalid SHUTDOWN_TIMEOUT: %v", a.ShutdownTimeout))
 	}
 
+	if (a.GRPCTLSCertFile == "") != (a.GRPCTLSKeyFile == "") {
+		v.Add(fmt.Errorf("config: GRPC_TLS_CERT_FILE and GRPC_TLS_KEY_FILE must be set together"))
+	}
+
 	return v.Err()
 }
 

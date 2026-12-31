@@ -23,6 +23,7 @@ func (a *App) Run(ctx context.Context) error {
 		a.authHandler,
 		a.logger,
 		a.CheckReady,
+		a.grpcOptions...,
 	)
 	if err != nil {
 		return fmt.Errorf("app: create grpc server: %w", err)

@@ -18,15 +18,20 @@ type AuthClient struct {
 
 func NewAuthClient(
 	address string,
+	opts ...grpc.DialOption,
 ) (*AuthClient, error) {
-	conn, err := grpc.NewClient(
-		address,
+	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(
 			insecure.NewCredentials(),
 		),
 		grpc.WithStatsHandler(
 			otelgrpc.NewClientHandler(),
 		),
+	}
+
+	conn, err := grpc.NewClient(
+		address,
+		append(dialOptions, opts...)...,
 	)
 	if err != nil {
 		return nil, fmt.Errorf(

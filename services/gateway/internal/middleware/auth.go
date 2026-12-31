@@ -69,13 +69,7 @@ func (m *AuthMiddleware) RequireAuth(
 				return
 			}
 
-			apiresponse.WriteError(
-				w,
-				http.StatusInternalServerError,
-				apiresponse.CodeInternalError,
-				"An unexpected error occurred.",
-				nil,
-			)
+			apiresponse.WriteUpstreamError(w, err)
 			return
 		}
 

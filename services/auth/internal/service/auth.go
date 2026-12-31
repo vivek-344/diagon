@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 
 	"github.com/vivek-344/diagon/services/auth/internal/domain"
@@ -36,7 +37,7 @@ func (s *AuthService) Register(
 ) (*domain.User, error) {
 	email = strings.ToLower(strings.TrimSpace(email))
 
-	if email == "" || !strings.Contains(email, "@") {
+	if !isValidEmail(email) {
 		return nil, ErrInvalidEmail
 	}
 
@@ -63,6 +64,13 @@ func (s *AuthService) Register(
 	}
 
 	return user, nil
+}
+
+// isValidEmail accepts a bare address only, without a display name.
+func isValidEmail(email string) bool {
+	address, err := mail.ParseAddress(email)
+
+	return err == nil && address.Address == email
 }
 
 func (s *AuthService) Login(
@@ -161,6 +169,10 @@ func (s *AuthService) Refresh(
 		userID,
 		tokens.RefreshExpiresIn,
 	); err != nil {
+		if errors.Is(err, repository.ErrRefreshTokenReused) {
+			return nil, ErrRefreshTokenReused
+		}
+
 		if errors.Is(err, repository.ErrRefreshTokenNotFound) ||
 			errors.Is(err, repository.ErrRefreshTokenUserMismatch) {
 			return nil, ErrInvalidRefreshToken

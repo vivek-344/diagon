@@ -22,6 +22,9 @@ const (
 	CodeInvalidRefreshToken = "INVALID_REFRESH_TOKEN"
 	CodeInvalidAccessToken  = "INVALID_ACCESS_TOKEN"
 	CodeInternalError       = "INTERNAL_ERROR"
+	CodeRateLimited         = "RATE_LIMITED"
+	CodeServiceUnavailable  = "SERVICE_UNAVAILABLE"
+	CodeUpstreamTimeout     = "UPSTREAM_TIMEOUT"
 )
 
 func WriteError(

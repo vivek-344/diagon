@@ -16,10 +16,13 @@ type AppConfig struct {
 	MetricsPort     int
 	LogLevel        string
 	ShutdownTimeout time.Duration
+	TLSCertFile     string
+	TLSKeyFile      string
 }
 
 type AuthConfig struct {
 	GRPCAddress string
+	TLSCAFile   string
 }
 
 type TelemetryConfig struct {

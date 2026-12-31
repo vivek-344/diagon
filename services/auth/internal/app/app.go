@@ -11,10 +11,12 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/vivek-344/diagon/services/auth/internal/config"
 	"github.com/vivek-344/diagon/services/auth/internal/handler"
+	"github.com/vivek-344/diagon/services/auth/internal/metrics"
 	"github.com/vivek-344/diagon/services/auth/internal/repository"
 	"github.com/vivek-344/diagon/services/auth/internal/security"
 	"github.com/vivek-344/diagon/services/auth/internal/server"
 	"github.com/vivek-344/diagon/services/auth/internal/service"
+	"google.golang.org/grpc"
 )
 
 type App struct {
@@ -29,6 +31,7 @@ type App struct {
 	authHandler            *handler.AuthHandler
 
 	registry     *prometheus.Registry
+	grpcOptions  []grpc.ServerOption
 	healthServer *http.Server
 
 	readiness *server.Readiness
@@ -70,6 +73,13 @@ func New(
 		),
 	)
 
+	appMetrics := metrics.New()
+
+	// The registry is new, so a registration error is a programming bug.
+	if err := appMetrics.Register(registry); err != nil {
+		panic(err)
+	}
+
 	a := &App{
 		cfg:    cfg,
 		logger: logger,
@@ -82,6 +92,12 @@ func New(
 		authHandler:            authHandler,
 
 		registry: registry,
+
+		grpcOptions: []grpc.ServerOption{
+			grpc.ChainUnaryInterceptor(
+				server.MetricsUnaryInterceptor(appMetrics),
+			),
+		},
 	}
 
 	a.healthServer = server.NewHealthServer(

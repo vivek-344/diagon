@@ -11,6 +11,7 @@ import (
 	"github.com/vivek-344/diagon/services/auth/internal/handler"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
 )
@@ -20,6 +21,7 @@ func NewGRPCServer(
 	authHandler *handler.AuthHandler,
 	logger *slog.Logger,
 	checkReady func(context.Context) error,
+	opts ...grpc.ServerOption,
 ) (*grpc.Server, net.Listener, *Readiness, error) {
 	listener, err := net.Listen(
 		"tcp",
@@ -32,15 +34,39 @@ func NewGRPCServer(
 		)
 	}
 
-	grpcServer := grpc.NewServer(
+	// Caller interceptors run first, so they observe the final status.
+	serverOptions := append(
+		opts,
 		grpc.StatsHandler(
 			otelgrpc.NewServerHandler(),
 		),
 		grpc.ChainUnaryInterceptor(
 			requestIDUnaryInterceptor,
 			loggingUnaryInterceptor(logger),
+			recoveryUnaryInterceptor(logger),
 		),
 	)
+
+	if cfg.GRPCTLSCertFile != "" {
+		creds, err := credentials.NewServerTLSFromFile(
+			cfg.GRPCTLSCertFile,
+			cfg.GRPCTLSKeyFile,
+		)
+		if err != nil {
+			_ = listener.Close()
+
+			return nil, nil, nil, fmt.Errorf(
+				"server: load tls credentials: %w",
+				err,
+			)
+		}
+
+		serverOptions = append(serverOptions, grpc.Creds(creds))
+	} else {
+		logger.Warn("grpc tls is disabled")
+	}
+
+	grpcServer := grpc.NewServer(serverOptions...)
 
 	readiness := NewReadiness(checkReady, logger)
 

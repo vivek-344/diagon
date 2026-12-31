@@ -150,6 +150,16 @@ func (h *AuthHandler) Refresh(
 		req.GetRefreshToken(),
 	)
 	if err != nil {
+		if errors.Is(err, service.ErrRefreshTokenReused) {
+			h.logger.Warn("refresh token reuse detected, session revoked")
+
+			// The client gets the same answer as for any invalid token.
+			return nil, status.Error(
+				codes.Unauthenticated,
+				service.ErrInvalidRefreshToken.Error(),
+			)
+		}
+
 		if errors.Is(err, service.ErrInvalidRefreshToken) {
 			h.logger.Warn("refresh token rejected")
 			return nil, status.Error(

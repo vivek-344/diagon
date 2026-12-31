@@ -20,4 +20,6 @@ COPY --from=builder /out/gateway /app/gateway
 
 EXPOSE 8080 9090
 
+USER 65532:65532
+
 ENTRYPOINT ["/app/gateway"]

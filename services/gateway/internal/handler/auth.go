@@ -87,13 +87,7 @@ func (h *AuthHandler) Register(
 			)
 
 		default:
-			apiresponse.WriteError(
-				w,
-				http.StatusInternalServerError,
-				apiresponse.CodeInternalError,
-				"An unexpected error occurred.",
-				nil,
-			)
+			apiresponse.WriteUpstreamError(w, err)
 		}
 
 		return
@@ -179,13 +173,7 @@ func (h *AuthHandler) Login(
 			)
 
 		default:
-			apiresponse.WriteError(
-				w,
-				http.StatusInternalServerError,
-				apiresponse.CodeInternalError,
-				"An unexpected error occurred.",
-				nil,
-			)
+			apiresponse.WriteUpstreamError(w, err)
 		}
 
 		return
@@ -289,13 +277,7 @@ func (h *AuthHandler) Refresh(
 			)
 
 		default:
-			apiresponse.WriteError(
-				w,
-				http.StatusInternalServerError,
-				apiresponse.CodeInternalError,
-				"An unexpected error occurred.",
-				nil,
-			)
+			apiresponse.WriteUpstreamError(w, err)
 		}
 
 		return
@@ -359,13 +341,7 @@ func (h *AuthHandler) GetCurrentUser(
 			)
 
 		default:
-			apiresponse.WriteError(
-				w,
-				http.StatusInternalServerError,
-				apiresponse.CodeInternalError,
-				"An unexpected error occurred.",
-				nil,
-			)
+			apiresponse.WriteUpstreamError(w, err)
 		}
 
 		return

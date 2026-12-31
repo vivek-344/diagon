@@ -8,3 +8,6 @@ coverage/
 # Test binaries and profiles
 *.test
 *.prof
+
+# Local TLS certificates
+certs/

@@ -9,7 +9,10 @@ import (
 
 type requestIDContextKey struct{}
 
-const requestIDHeader = "X-Request-ID"
+const (
+	requestIDHeader    = "X-Request-ID"
+	maxRequestIDLength = 128
+)
 
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(
@@ -18,7 +21,7 @@ func RequestID(next http.Handler) http.Handler {
 	) {
 		requestID := r.Header.Get(requestIDHeader)
 
-		if requestID == "" {
+		if !isValidRequestID(requestID) {
 			requestID = newRequestID()
 		}
 
@@ -35,6 +38,21 @@ func RequestID(next http.Handler) http.Handler {
 			r.WithContext(ctx),
 		)
 	})
+}
+
+// isValidRequestID rejects values that are unsafe to log and forward.
+func isValidRequestID(requestID string) bool {
+	if requestID == "" || len(requestID) > maxRequestIDLength {
+		return false
+	}
+
+	for _, char := range requestID {
+		if char < '!' || char > '~' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func WithRequestID(ctx context.Context, requestID string) context.Context {
