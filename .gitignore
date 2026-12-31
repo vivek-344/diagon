@@ -1,13 +1,20 @@
 .env
+.env.*
+!.env.example
 
-# Coverage reports
+**/.env
+**/.env.*
+!**/.env.example
+
+certs/
+
 coverage/
 **/coverage.out
 *.coverprofile
 
-# Test binaries and profiles
 *.test
 *.prof
 
-# Local TLS certificates
-certs/
+.idea/
+.vscode/
+.DS_Store

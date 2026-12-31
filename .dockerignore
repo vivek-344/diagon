@@ -1,4 +1,6 @@
 .git
+.gitignore
+
 .env
 .env.*
 !.env.example
@@ -7,7 +9,18 @@
 **/.env.*
 !**/.env.example
 
+certs/
+**/certs/
+
 **/tmp
 **/bin
+
 **/coverage
+**/coverage.out
+**/*.coverprofile
+
 **/*.test
+
+.idea/
+.vscode/
+.DS_Store
