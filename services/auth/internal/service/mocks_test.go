@@ -90,6 +90,8 @@ type mockRefreshTokenRepository struct {
 		string,
 	) error
 
+	revokeFamilyFn func(context.Context, string, string) error
+
 	rotateFn func(
 		context.Context,
 		string,
@@ -148,4 +150,15 @@ func (m *mockRefreshTokenRepository) Rotate(
 		userID,
 		ttl,
 	)
+}
+
+func (m *mockRefreshTokenRepository) RevokeFamily(
+	ctx context.Context,
+	jti string,
+	userID string,
+) error {
+	if m.revokeFamilyFn == nil {
+		panic("mockRefreshTokenRepository.RevokeFamily called without revokeFamilyFn")
+	}
+	return m.revokeFamilyFn(ctx, jti, userID)
 }

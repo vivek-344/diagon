@@ -224,7 +224,28 @@ curl -fsS --max-time 10 "${GATEWAY_CURL_ARGS[@]}" \
     -H "Authorization: Bearer ${NEW_ACCESS_TOKEN}" \
     >/dev/null
 
+
 echo "Refresh-token rotation OK."
+
+NEW_REFRESH_TOKEN="$(read_token "$REFRESH_RESPONSE" "data.refresh_token")"
+curl -fsS --max-time 10 "${GATEWAY_CURL_ARGS[@]}" \
+    -X POST "${GATEWAY_BASE_URL}/api/v1/auth/logout" \
+    -H "Authorization: Bearer ${NEW_ACCESS_TOKEN}" \
+    -H "Content-Type: application/json" \
+    -d "{\"refresh_token\":\"${NEW_REFRESH_TOKEN}\"}" \
+    >/dev/null
+
+REVOKED_REFRESH_STATUS="$(curl -sS --max-time 10 "${GATEWAY_CURL_ARGS[@]}" \
+    -o /dev/null -w "%{http_code}" \
+    -X POST "${GATEWAY_BASE_URL}/api/v1/auth/refresh" \
+    -H "Content-Type: application/json" \
+    -d "{\"refresh_token\":\"${NEW_REFRESH_TOKEN}\"}")"
+if [[ "$REVOKED_REFRESH_STATUS" != "401" ]]; then
+    echo "Expected revoked refresh token to return 401, got $REVOKED_REFRESH_STATUS" >&2
+    exit 1
+fi
+
+echo "Logout revocation OK."
 
 # Final status
 echo "[7/8] Checking container status..."

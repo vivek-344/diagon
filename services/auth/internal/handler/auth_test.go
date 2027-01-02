@@ -776,3 +776,52 @@ func TestAuthHandler_GetUser_InternalError(t *testing.T) {
 		t.Fatalf("expected Internal, got %s", status.Code(err))
 	}
 }
+
+func TestAuthHandler_Logout(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		called := false
+		svc := &mockAuthService{
+			logoutFn: func(_ context.Context, userID, token string) error {
+				called = true
+				if userID != "user-1" || token != "refresh-1" {
+					t.Fatalf("Logout(%q, %q)", userID, token)
+				}
+				return nil
+			},
+		}
+		h := newTestAuthHandler(t, svc)
+		response, err := h.Logout(context.Background(), &authv1.LogoutRequest{UserId: "user-1", RefreshToken: "refresh-1"})
+		if err != nil {
+			t.Fatalf("Logout() error = %v", err)
+		}
+		if !called || response == nil || !response.GetLoggedOut() {
+			t.Fatalf("unexpected result: called=%v response=%v", called, response)
+		}
+	})
+
+	t.Run("invalid refresh token", func(t *testing.T) {
+		svc := &mockAuthService{logoutFn: func(context.Context, string, string) error { return service.ErrInvalidRefreshToken }}
+		h := newTestAuthHandler(t, svc)
+		_, err := h.Logout(context.Background(), &authv1.LogoutRequest{UserId: "user-1", RefreshToken: "bad"})
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("code = %s, want Unauthenticated", status.Code(err))
+		}
+	})
+
+	t.Run("invalid request", func(t *testing.T) {
+		h := newTestAuthHandler(t, &mockAuthService{})
+		_, err := h.Logout(context.Background(), &authv1.LogoutRequest{UserId: "user-1"})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Fatalf("code = %s, want InvalidArgument", status.Code(err))
+		}
+	})
+
+	t.Run("internal error", func(t *testing.T) {
+		svc := &mockAuthService{logoutFn: func(context.Context, string, string) error { return errors.New("redis down") }}
+		h := newTestAuthHandler(t, svc)
+		_, err := h.Logout(context.Background(), &authv1.LogoutRequest{UserId: "user-1", RefreshToken: "refresh-1"})
+		if status.Code(err) != codes.Internal {
+			t.Fatalf("code = %s, want Internal", status.Code(err))
+		}
+	})
+}

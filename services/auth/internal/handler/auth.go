@@ -189,6 +189,28 @@ func (h *AuthHandler) Refresh(
 	}, nil
 }
 
+func (h *AuthHandler) Logout(
+	ctx context.Context,
+	req *authv1.LogoutRequest,
+) (*authv1.LogoutResponse, error) {
+	if req.GetUserId() == "" || req.GetRefreshToken() == "" {
+		return nil, status.Error(codes.InvalidArgument, "user ID and refresh token are required")
+	}
+
+	if err := h.authService.Logout(ctx, req.GetUserId(), req.GetRefreshToken()); err != nil {
+		if errors.Is(err, service.ErrInvalidRefreshToken) {
+			h.logger.Warn("logout rejected: invalid refresh token")
+			return nil, status.Error(codes.Unauthenticated, service.ErrInvalidRefreshToken.Error())
+		}
+
+		h.logger.Error("failed to logout user", "error", err)
+		return nil, status.Error(codes.Internal, "failed to logout")
+	}
+
+	h.logger.Info("user logged out", "user_id", req.GetUserId())
+	return &authv1.LogoutResponse{LoggedOut: true}, nil
+}
+
 func (h *AuthHandler) ValidateAccessToken(
 	ctx context.Context,
 	req *authv1.ValidateAccessTokenRequest,

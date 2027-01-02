@@ -46,3 +46,11 @@ type meResponse struct {
 	Email     string `json:"email"`
 	CreatedAt string `json:"created_at"`
 }
+
+type logoutRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type logoutResponse struct {
+	Message string `json:"message"`
+}

@@ -112,6 +112,17 @@ func (s *testAuthServer) GetUser(
 	}, nil
 }
 
+func (s *testAuthServer) Logout(
+	ctx context.Context,
+	req *authv1.LogoutRequest,
+) (*authv1.LogoutResponse, error) {
+	s.captureRequestID(ctx)
+	if req.GetUserId() != "user-1" || req.GetRefreshToken() != "refresh-token" {
+		return nil, status.Error(codes.InvalidArgument, "unexpected logout request")
+	}
+	return &authv1.LogoutResponse{LoggedOut: true}, nil
+}
+
 func startTestGRPCServer(
 	t *testing.T,
 ) (string, *testAuthServer) {
@@ -217,6 +228,16 @@ func TestAuthClient_RPCMethods(t *testing.T) {
 
 		if response.GetTokens().GetRefreshToken() != "new-refresh-token" {
 			t.Fatalf("unexpected tokens: %+v", response.GetTokens())
+		}
+	})
+
+	t.Run("Logout", func(t *testing.T) {
+		response, err := authClient.Logout(ctx, "user-1", "refresh-token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !response.GetLoggedOut() {
+			t.Fatal("expected logged_out=true")
 		}
 	})
 

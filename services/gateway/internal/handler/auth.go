@@ -308,6 +308,58 @@ func (h *AuthHandler) Refresh(
 	)
 }
 
+func (h *AuthHandler) Logout(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	userID, ok := middleware.UserID(r.Context())
+	if !ok || userID == "" {
+		apiresponse.WriteError(
+			w,
+			http.StatusInternalServerError,
+			apiresponse.CodeInternalError,
+			"An unexpected error occurred.",
+			nil,
+		)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBodySize)
+	decoder := json.NewDecoder(r.Body)
+	var req logoutRequest
+	if err := decoder.Decode(&req); err != nil {
+		apiresponse.WriteError(w, http.StatusBadRequest, apiresponse.CodeInvalidRequest, "The request body is invalid.", nil)
+		return
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		apiresponse.WriteError(w, http.StatusBadRequest, apiresponse.CodeInvalidRequest, "The request body is invalid.", nil)
+		return
+	}
+	if req.RefreshToken == "" {
+		apiresponse.WriteError(w, http.StatusBadRequest, apiresponse.CodeInvalidRequest, "The request contains invalid fields.", nil)
+		return
+	}
+
+	response, err := h.authClient.Logout(r.Context(), userID, req.RefreshToken)
+	if err != nil {
+		switch status.Code(err) {
+		case codes.InvalidArgument:
+			apiresponse.WriteError(w, http.StatusBadRequest, apiresponse.CodeInvalidRequest, "The request contains invalid fields.", nil)
+		case codes.Unauthenticated:
+			apiresponse.WriteError(w, http.StatusUnauthorized, apiresponse.CodeInvalidRefreshToken, "The refresh token is invalid or expired.", nil)
+		default:
+			apiresponse.WriteUpstreamError(w, err)
+		}
+		return
+	}
+	if response == nil || !response.GetLoggedOut() {
+		apiresponse.WriteError(w, http.StatusInternalServerError, apiresponse.CodeInternalError, "An unexpected error occurred.", nil)
+		return
+	}
+
+	apiresponse.Write(w, http.StatusOK, logoutResponse{Message: "Logged out successfully"})
+}
+
 func (h *AuthHandler) GetCurrentUser(
 	w http.ResponseWriter,
 	r *http.Request,

@@ -19,6 +19,8 @@ type AuthClient interface {
 		string,
 	) (*authv1.LoginResponse, error)
 
+	Logout(context.Context, string, string) (*authv1.LogoutResponse, error)
+
 	Refresh(
 		context.Context,
 		string,

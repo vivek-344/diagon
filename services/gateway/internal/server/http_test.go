@@ -42,6 +42,10 @@ func (f *fakeAuthClient) Refresh(
 	return nil, errors.New("not implemented")
 }
 
+func (f *fakeAuthClient) Logout(context.Context, string, string) (*authv1.LogoutResponse, error) {
+	return nil, errors.New("not implemented")
+}
+
 func (f *fakeAuthClient) ValidateAccessToken(
 	context.Context,
 	string,
@@ -150,25 +154,29 @@ func TestHTTPServer_HealthReady(t *testing.T) {
 	}
 }
 
-func TestHTTPServer_ProtectedRouteRequiresAuthentication(t *testing.T) {
+func TestHTTPServer_ProtectedRoutesRequireAuthentication(t *testing.T) {
 	srv := newTestHTTPServer(func(context.Context) error {
 		return nil
 	})
 
-	req := httptest.NewRequest(
-		http.MethodGet,
-		"/api/v1/auth/me",
-		nil,
-	)
+	tests := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{name: "current user", method: http.MethodGet, path: "/api/v1/auth/me"},
+		{name: "logout", method: http.MethodPost, path: "/api/v1/auth/logout"},
+	}
 
-	rec := httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf(
-			"expected 401, got %d",
-			rec.Code,
-		)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(`{"refresh_token":"refresh-token"}`))
+			rec := httptest.NewRecorder()
+			srv.Handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("expected 401, got %d", rec.Code)
+			}
+		})
 	}
 }
 

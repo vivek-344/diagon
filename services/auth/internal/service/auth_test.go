@@ -938,3 +938,206 @@ func TestAuthService_GetUser_NotFound(t *testing.T) {
 		)
 	}
 }
+
+func TestAuthService_Logout(t *testing.T) {
+	redisUnavailableErr := errors.New("redis unavailable")
+
+	tests := []struct {
+		name            string
+		userID          string
+		validatedUserID string
+		jti             string
+		validateErr     error
+		revokeErr       error
+		wantErr         error
+		wantRevoke      bool
+	}{
+		{
+			name:   "success",
+			userID: "user-1", validatedUserID: "user-1", jti: "jti-1",
+			wantRevoke: true,
+		},
+		{
+			name:   "invalid token",
+			userID: "user-1", validateErr: errors.New("invalid signature"),
+			wantErr: ErrInvalidRefreshToken,
+		},
+		{
+			name:   "token belongs to another user",
+			userID: "user-1", validatedUserID: "user-2", jti: "jti-2",
+			wantErr: ErrInvalidRefreshToken,
+		},
+		{
+			name:   "missing family",
+			userID: "user-1", validatedUserID: "user-1", jti: "jti-3",
+			revokeErr: repository.ErrRefreshTokenNotFound,
+			wantErr:   ErrInvalidRefreshToken, wantRevoke: true,
+		},
+		{
+			name:   "repository failure",
+			userID: "user-1", validatedUserID: "user-1", jti: "jti-4",
+			revokeErr:  redisUnavailableErr,
+			wantErr:    redisUnavailableErr,
+			wantRevoke: true,
+		},
+		{
+			name:   "empty authenticated user",
+			userID: "", validatedUserID: "user-1", jti: "jti-5",
+			wantErr: ErrInvalidRefreshToken,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			validated := false
+			revoked := false
+			tokenManager := &mockTokenManager{
+				validateRefreshTokenFn: func(token string) (string, string, error) {
+					validated = true
+					if token != "refresh-token" {
+						t.Fatalf("unexpected token: %q", token)
+					}
+					return tt.validatedUserID, tt.jti, tt.validateErr
+				},
+			}
+			repo := &mockRefreshTokenRepository{
+				revokeFamilyFn: func(_ context.Context, jti, userID string) error {
+					revoked = true
+					if jti != tt.jti || userID != tt.userID {
+						t.Fatalf("RevokeFamily(%q, %q), want (%q, %q)", jti, userID, tt.jti, tt.userID)
+					}
+					return tt.revokeErr
+				},
+			}
+			svc := NewAuthService(&mockUserRepository{}, tokenManager, repo)
+			err := svc.Logout(context.Background(), tt.userID, "refresh-token")
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Logout() error = %v, want %v", err, tt.wantErr)
+			}
+			if validated != (tt.userID != "") {
+				t.Fatalf("token validation called = %v", validated)
+			}
+			if revoked != tt.wantRevoke {
+				t.Fatalf("family revocation called = %v, want %v", revoked, tt.wantRevoke)
+			}
+		})
+	}
+}
+
+func TestAuthService_Logout_EmptyRefreshToken(t *testing.T) {
+	svc := NewAuthService(
+		&mockUserRepository{},
+		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
+	)
+	if err := svc.Logout(context.Background(), "user-1", " "); !errors.Is(err, ErrInvalidRefreshToken) {
+		t.Fatalf("Logout() error = %v, want %v", err, ErrInvalidRefreshToken)
+	}
+}
+
+func TestAuthService_Login_InvalidStoredPasswordHash(t *testing.T) {
+	repo := &mockUserRepository{
+		findByEmailFn: func(
+			context.Context,
+			string,
+		) (*domain.User, error) {
+			return &domain.User{
+				ID:           "user-123",
+				Email:        "user@example.com",
+				PasswordHash: "invalid-hash",
+			}, nil
+		},
+	}
+
+	svc := NewAuthService(
+		repo,
+		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
+	)
+
+	_, _, err := svc.Login(
+		context.Background(),
+		"user@example.com",
+		"password",
+	)
+
+	if err == nil {
+		t.Fatal("expected password verification error")
+	}
+
+	if !strings.Contains(err.Error(), "verify password") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestAuthService_Refresh_TokenGenerationError(t *testing.T) {
+	generationError := errors.New("token generation failed")
+
+	tokenManager := &mockTokenManager{
+		validateRefreshTokenFn: func(string) (string, string, error) {
+			return "user-123", "old-jti", nil
+		},
+		generateTokenPairFn: func(string) (*security.TokenPair, error) {
+			return nil, generationError
+		},
+	}
+
+	svc := NewAuthService(
+		&mockUserRepository{},
+		tokenManager,
+		&mockRefreshTokenRepository{},
+	)
+
+	_, err := svc.Refresh(
+		context.Background(),
+		"valid-refresh-token",
+	)
+
+	if err == nil {
+		t.Fatal("expected error")
+	}
+
+	if !strings.Contains(err.Error(), "generate refreshed tokens") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !errors.Is(err, generationError) {
+		t.Fatalf("expected wrapped generation error, got %v", err)
+	}
+}
+
+func TestAuthService_GetUser_RepositoryError(t *testing.T) {
+	repositoryError := errors.New("database unavailable")
+
+	repo := &mockUserRepository{
+		findByIDFn: func(
+			context.Context,
+			string,
+		) (*domain.User, error) {
+			return nil, repositoryError
+		},
+	}
+
+	svc := NewAuthService(
+		repo,
+		&mockTokenManager{},
+		&mockRefreshTokenRepository{},
+	)
+
+	_, err := svc.GetUser(
+		context.Background(),
+		"user-123",
+	)
+
+	if err == nil {
+		t.Fatal("expected error")
+	}
+
+	if !strings.Contains(err.Error(), "find user by id") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if !errors.Is(err, repositoryError) {
+		t.Fatalf("expected wrapped repository error, got %v", err)
+	}
+}

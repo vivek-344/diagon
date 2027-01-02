@@ -76,6 +76,13 @@ func NewHTTPServer(
 	)
 
 	mux.Handle(
+		"POST /api/v1/auth/logout",
+		authMiddleware.RequireAuth(
+			http.HandlerFunc(authHandler.Logout),
+		),
+	)
+
+	mux.Handle(
 		"GET /api/v1/auth/me",
 		authMiddleware.RequireAuth(
 			http.HandlerFunc(authHandler.GetCurrentUser),

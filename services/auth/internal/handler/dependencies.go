@@ -20,6 +20,8 @@ type AuthService interface {
 		password string,
 	) (*domain.User, *security.TokenPair, error)
 
+	Logout(ctx context.Context, userID string, refreshToken string) error
+
 	Refresh(
 		ctx context.Context,
 		refreshToken string,

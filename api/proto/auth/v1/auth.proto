@@ -12,6 +12,7 @@ service AuthService {
   rpc Refresh(RefreshRequest) returns (RefreshResponse);
   rpc ValidateAccessToken(ValidateAccessTokenRequest) returns (ValidateAccessTokenResponse);
   rpc GetUser(GetUserRequest) returns (GetUserResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
 }
 
 message RegisterRequest {
@@ -66,4 +67,12 @@ message GetUserRequest {
 
 message GetUserResponse {
   User user = 1;
+}
+message LogoutRequest {
+  string user_id = 1;
+  string refresh_token = 2;
+}
+
+message LogoutResponse {
+  bool logged_out = 1;
 }

@@ -186,3 +186,59 @@ func (r *RefreshTokenRepository) Delete(
 
 	return nil
 }
+
+// RevokeFamily invalidates the currently active refresh token for the family
+// containing jti. The token's signed subject is checked by the service before
+// this method is called. The operation is atomic with Rotate, so a concurrent
+// refresh either completes before revocation (and its successor is revoked)
+// or observes the revoked family and fails.
+func (r *RefreshTokenRepository) RevokeFamily(
+	ctx context.Context,
+	jti string,
+	userID string,
+) error {
+	const script = `
+local family = redis.call("GET", KEYS[1])
+if not family then
+	return 0
+end
+
+local currentKey = "refresh_current:" .. family
+local currentJTI = redis.call("GET", currentKey)
+if not currentJTI then
+	-- Already revoked. Keep the family marker until its TTL expires so
+	-- repeated logout requests remain idempotent and old tokens cannot revive.
+	return 1
+end
+
+local currentTokenKey = "refresh:" .. currentJTI
+local currentUserID = redis.call("GET", currentTokenKey)
+if currentUserID and currentUserID ~= ARGV[1] then
+	return -1
+end
+
+redis.call("DEL", currentTokenKey, currentKey)
+return 1
+`
+
+	result, err := r.client.Eval(
+		ctx,
+		script,
+		[]string{refreshFamilyKey(jti)},
+		userID,
+	).Int()
+	if err != nil {
+		return fmt.Errorf("repository: revoke refresh token family: %w", err)
+	}
+
+	switch result {
+	case 1:
+		return nil
+	case 0:
+		return ErrRefreshTokenNotFound
+	case -1:
+		return ErrRefreshTokenUserMismatch
+	default:
+		return fmt.Errorf("repository: unexpected revoke result: %d", result)
+	}
+}

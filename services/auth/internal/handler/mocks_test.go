@@ -20,6 +20,8 @@ type mockAuthService struct {
 		string,
 	) (*domain.User, *security.TokenPair, error)
 
+	logoutFn func(context.Context, string, string) error
+
 	refreshFn func(
 		context.Context,
 		string,
@@ -49,6 +51,10 @@ func (m *mockAuthService) Login(
 	password string,
 ) (*domain.User, *security.TokenPair, error) {
 	return m.loginFn(ctx, email, password)
+}
+
+func (m *mockAuthService) Logout(ctx context.Context, userID string, refreshToken string) error {
+	return m.logoutFn(ctx, userID, refreshToken)
 }
 
 func (m *mockAuthService) Refresh(

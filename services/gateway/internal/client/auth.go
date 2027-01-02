@@ -96,6 +96,18 @@ func (c *AuthClient) Refresh(
 	)
 }
 
+func (c *AuthClient) Logout(
+	ctx context.Context,
+	userID string,
+	refreshToken string,
+) (*authv1.LogoutResponse, error) {
+	ctx = withRequestIDMetadata(ctx)
+	return c.client.Logout(ctx, &authv1.LogoutRequest{
+		UserId:       userID,
+		RefreshToken: refreshToken,
+	})
+}
+
 func (c *AuthClient) ValidateAccessToken(
 	ctx context.Context,
 	accessToken string,

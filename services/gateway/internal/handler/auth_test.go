@@ -21,6 +21,7 @@ type mockAuthClient struct {
 	registerFn func(context.Context, string, string) (*authv1.RegisterResponse, error)
 	loginFn    func(context.Context, string, string) (*authv1.LoginResponse, error)
 	refreshFn  func(context.Context, string) (*authv1.RefreshResponse, error)
+	logoutFn   func(context.Context, string, string) (*authv1.LogoutResponse, error)
 	getUserFn  func(context.Context, string) (*authv1.GetUserResponse, error)
 }
 
@@ -45,6 +46,10 @@ func (m *mockAuthClient) Refresh(
 	refreshToken string,
 ) (*authv1.RefreshResponse, error) {
 	return m.refreshFn(ctx, refreshToken)
+}
+
+func (m *mockAuthClient) Logout(ctx context.Context, userID, refreshToken string) (*authv1.LogoutResponse, error) {
+	return m.logoutFn(ctx, userID, refreshToken)
 }
 
 func (m *mockAuthClient) GetUser(
@@ -500,5 +505,63 @@ func TestAuthHandler_GetCurrentUser_Errors(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestAuthHandler_Logout(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		logoutFn   func(context.Context, string, string) (*authv1.LogoutResponse, error)
+		wantStatus int
+	}{
+		{
+			name: "success", body: `{"refresh_token":"refresh-1"}`,
+			logoutFn: func(_ context.Context, userID, token string) (*authv1.LogoutResponse, error) {
+				if userID != "user-1" || token != "refresh-1" {
+					t.Fatalf("Logout(%q, %q)", userID, token)
+				}
+				return &authv1.LogoutResponse{LoggedOut: true}, nil
+			}, wantStatus: http.StatusOK,
+		},
+		{
+			name: "invalid token", body: `{"refresh_token":"bad"}`,
+			logoutFn: func(context.Context, string, string) (*authv1.LogoutResponse, error) {
+				return nil, status.Error(codes.Unauthenticated, "invalid")
+			},
+			wantStatus: http.StatusUnauthorized,
+		},
+		{
+			name: "upstream failure", body: `{"refresh_token":"refresh-1"}`,
+			logoutFn: func(context.Context, string, string) (*authv1.LogoutResponse, error) {
+				return nil, errors.New("unavailable")
+			},
+			wantStatus: http.StatusInternalServerError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := &mockAuthClient{logoutFn: tt.logoutFn}
+			h := NewAuthHandler(client)
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", strings.NewReader(tt.body))
+			req = req.WithContext(middleware.WithUserID(req.Context(), "user-1"))
+			rec := httptest.NewRecorder()
+			h.Logout(rec, req)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestAuthHandler_LogoutRejectsEmptyRefreshToken(t *testing.T) {
+	h := NewAuthHandler(&mockAuthClient{})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", strings.NewReader(`{}`))
+	req = req.WithContext(middleware.WithUserID(req.Context(), "user-1"))
+	rec := httptest.NewRecorder()
+	h.Logout(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
 	}
 }

@@ -187,6 +187,33 @@ func (s *AuthService) Refresh(
 	return tokens, nil
 }
 
+// Logout revokes the refresh-token family associated with the supplied token.
+// userID must come from the authenticated access token, not the request body.
+func (s *AuthService) Logout(
+	ctx context.Context,
+	userID string,
+	refreshToken string,
+) error {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(refreshToken) == "" {
+		return ErrInvalidRefreshToken
+	}
+
+	tokenUserID, jti, err := s.tokens.ValidateRefreshToken(refreshToken)
+	if err != nil || tokenUserID != userID || jti == "" {
+		return ErrInvalidRefreshToken
+	}
+
+	if err := s.refreshTokens.RevokeFamily(ctx, jti, userID); err != nil {
+		if errors.Is(err, repository.ErrRefreshTokenNotFound) ||
+			errors.Is(err, repository.ErrRefreshTokenUserMismatch) {
+			return ErrInvalidRefreshToken
+		}
+		return fmt.Errorf("service: revoke refresh token family: %w", err)
+	}
+
+	return nil
+}
+
 func (s *AuthService) ValidateAccessToken(
 	accessToken string,
 ) (string, error) {

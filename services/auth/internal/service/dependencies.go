@@ -59,4 +59,10 @@ type RefreshTokenRepository interface {
 		userID string,
 		ttl time.Duration,
 	) error
+
+	RevokeFamily(
+		ctx context.Context,
+		jti string,
+		userID string,
+	) error
 }
